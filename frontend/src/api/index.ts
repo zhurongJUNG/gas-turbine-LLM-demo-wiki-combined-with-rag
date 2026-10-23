@@ -271,6 +271,34 @@ export async function getExecutionLogs(limit = 20): Promise<ExecutionLog[]> {
 
 // ---- Warning ----
 
+export interface WarningCenterItem {
+  id: string
+  source: string
+  source_label: string
+  category: string
+  title: string
+  detail: string
+  level: 'high' | 'medium' | 'low'
+  time: string
+  status: 'active' | 'resolved'
+  target: string
+  link: string
+}
+
+export interface WarningCenterResponse {
+  generated_at: string
+  total: number
+  active_total: number
+  by_source: { key: string; label: string; category: string; count: number; available: boolean }[]
+  items: WarningCenterItem[]
+  server_now: number
+}
+
+export async function getWarningCenter(): Promise<WarningCenterResponse> {
+  const res = await http.get<WarningCenterResponse>('/warning/center')
+  return res.data
+}
+
 export async function getWarnings(status?: string): Promise<WarningListResponse> {
   const res = await http.get<WarningListResponse>('/warning/list', {
     params: status ? { status } : undefined,
@@ -988,8 +1016,61 @@ export async function deleteDiagnosisDataset(name: string): Promise<{ success: b
   return res.data
 }
 
-export async function startDiagnosisAnalysis(fileName: string): Promise<{ job_id: string }> {
-  const res = await http.post('/diagnosis/analyze', { file_name: fileName }, { timeout: 60000 })
+export async function startDiagnosisAnalysis(payload: {
+  mode: 'dataset' | 'realtime'
+  file_name?: string
+  model_id?: string
+  unit_id?: string
+  start?: string
+  end?: string
+  tag_mapping?: Record<string, string>
+}): Promise<{ job_id: string }> {
+  const res = await http.post('/diagnosis/analyze', payload, { timeout: 60000 })
+  return res.data
+}
+
+// ---- 运行诊断：算法选择与实时数据字段匹配 ----
+
+export interface DiagnosisModel {
+  mid: string
+  name: string
+  model_type: string
+  type_label: string
+  version: string
+  status: string
+  registered: boolean
+  target: string
+  description: string
+}
+
+export interface DiagnosisRealtimeTag {
+  key: string
+  name: string
+  points: number
+  first: string
+  last: string
+}
+
+export interface DiagnosisField {
+  tag: string
+  name: string
+  match: { key: string; name: string; points: number } | null
+}
+
+export async function getDiagnosisModels(): Promise<{ models: DiagnosisModel[] }> {
+  const res = await http.get<{ models: DiagnosisModel[] }>('/diagnosis/models')
+  return res.data
+}
+
+export async function getDiagnosisModelFields(mid: string, unitId: string): Promise<{
+  model_id: string
+  unit_id: string
+  required: DiagnosisField[]
+  realtime_tags: DiagnosisRealtimeTag[]
+}> {
+  const res = await http.get(`/diagnosis/models/${encodeURIComponent(mid)}/fields`, {
+    params: { unit_id: unitId },
+  })
   return res.data
 }
 

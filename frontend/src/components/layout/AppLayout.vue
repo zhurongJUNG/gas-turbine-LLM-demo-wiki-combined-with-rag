@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ChatSidebar from './ChatSidebar.vue'
 import {
@@ -158,6 +158,59 @@ function handleLogout() {
 function handleChangePassword() {
   router.push('/change-password')
 }
+
+// ---- 统一告警中心 ----
+import { getWarningCenter, type WarningCenterItem } from '../../api'
+
+const alertCenter = ref<{ total: number; active_total: number; by_source: { key: string; label: string; category: string; count: number; available: boolean }[]; items: WarningCenterItem[] } | null>(null)
+const alertVisible = ref(false)
+const alertFilter = ref('all')
+let alertTimer: number | undefined
+const lastReadAt = ref(Number(localStorage.getItem('alertCenterLastRead') || 0))
+
+async function loadAlertCenter() {
+  try {
+    const res = await getWarningCenter()
+    // 已读基线为空时（首次使用）以本次生成时间为准，避免首屏全量角标
+    if (!lastReadAt.value) {
+      lastReadAt.value = Math.floor(new Date(res.generated_at).getTime() / 1000) || res.server_now
+      localStorage.setItem('alertCenterLastRead', String(lastReadAt.value))
+    }
+    alertCenter.value = res
+  } catch { /* ignore */ }
+}
+
+const unreadCount = computed(() => {
+  const c = alertCenter.value
+  if (!c || !lastReadAt.value) return 0
+  return c.items.filter(i => i.status === 'active'
+    && Math.floor(new Date(i.time.replace(' ', 'T')).getTime() / 1000) > lastReadAt.value).length
+})
+
+function handleAlertOpen() {
+  lastReadAt.value = Math.floor(Date.now() / 1000)
+  localStorage.setItem('alertCenterLastRead', String(lastReadAt.value))
+  loadAlertCenter()
+}
+
+function goAlert(item: WarningCenterItem) {
+  alertVisible.value = false
+  router.push(item.link)
+}
+
+const filteredAlerts = computed(() => {
+  const items = alertCenter.value?.items ?? []
+  return alertFilter.value === 'all' ? items : items.filter(i => i.source === alertFilter.value)
+})
+
+const levelColor = (lv: string) =>
+  lv === 'high' ? '#f56c6c' : lv === 'medium' ? '#e6a23c' : '#909399'
+
+onMounted(() => {
+  loadAlertCenter()
+  alertTimer = window.setInterval(loadAlertCenter, 60000)
+})
+onUnmounted(() => { if (alertTimer) window.clearInterval(alertTimer) })
 </script>
 
 <template>
@@ -208,11 +261,55 @@ function handleChangePassword() {
           </template>
         </div>
         <div class="header-right">
-          <el-tooltip content="告警中心" placement="bottom" :show-after="300">
-            <el-badge :value="0" :hidden="true" class="header-badge">
-              <el-button :icon="Bell" circle size="small" />
-            </el-badge>
-          </el-tooltip>
+          <!-- 统一告警中心：跨模块告警聚合 -->
+          <el-popover placement="bottom-end" :width="440" trigger="click"
+            popper-class="alert-center-popper" v-model:visible="alertVisible"
+            @show="handleAlertOpen">
+            <template #reference>
+              <el-badge :value="unreadCount" :hidden="unreadCount === 0" :max="99"
+                class="header-badge">
+                <el-button :type="alertVisible ? 'primary' : 'default'" :icon="Bell"
+                  circle size="small" />
+              </el-badge>
+            </template>
+            <div class="alert-center">
+              <div class="ac-head">
+                <span class="ac-title">统一告警中心</span>
+                <span class="ac-total">活跃 {{ alertCenter?.active_total ?? 0 }} / 共 {{ alertCenter?.total ?? 0 }} 条</span>
+              </div>
+              <div class="ac-sources">
+                <el-tag size="small" :type="alertFilter === 'all' ? 'primary' : 'info'"
+                  effect="plain" class="ac-src-tag" @click="alertFilter = 'all'">全部</el-tag>
+                <el-tag v-for="s in alertCenter?.by_source ?? []" :key="s.key" size="small"
+                  :type="alertFilter === s.key ? 'primary' : 'info'" effect="plain"
+                  class="ac-src-tag" @click="alertFilter = s.key">
+                  {{ s.label }}<span v-if="s.count" class="ac-count">{{ s.count }}</span>
+                  <span v-if="!s.available" class="ac-reserved">预留</span>
+                </el-tag>
+              </div>
+              <div class="ac-list">
+                <div v-if="filteredAlerts.length === 0" class="ac-empty">暂无告警</div>
+                <div v-for="item in filteredAlerts.slice(0, 30)" :key="item.id"
+                  class="ac-item" @click="goAlert(item)">
+                  <span class="ac-dot" :style="{ backgroundColor: levelColor(item.level) }" />
+                  <div class="ac-body">
+                    <div class="ac-line1">
+                      <span class="ac-item-title">{{ item.title }}</span>
+                      <el-tag size="small" :type="item.status === 'active' ? 'danger' : 'info'">
+                        {{ item.status === 'active' ? '活跃' : '已恢复' }}
+                      </el-tag>
+                    </div>
+                    <div class="ac-line2">
+                      <span class="ac-src">{{ item.source_label }} · {{ item.category }}</span>
+                      <span class="ac-time">{{ item.time.slice(5, 16) }}</span>
+                    </div>
+                    <div v-if="item.detail" class="ac-detail">{{ item.detail }}</div>
+                  </div>
+                </div>
+              </div>
+              <div class="ac-foot">点击告警跳转对应模块 · 健康评估 / 调度管理来源预留</div>
+            </div>
+          </el-popover>
           <el-tooltip content="智能助手" placement="bottom" :show-after="300">
             <el-button
               :type="chatVisible ? 'primary' : 'default'"
@@ -275,6 +372,31 @@ function handleChangePassword() {
     </el-container>
   </el-container>
 </template>
+
+<style>
+/* 统一告警中心（popover teleport 到 body，需全局样式） */
+.alert-center { display: flex; flex-direction: column; max-height: 460px; }
+.ac-head { display: flex; align-items: center; justify-content: space-between; padding: 2px 2px 8px; }
+.ac-title { font-weight: 600; font-size: 14px; }
+.ac-total { font-size: 12px; color: #909399; }
+.ac-sources { display: flex; flex-wrap: wrap; gap: 4px; padding-bottom: 8px; border-bottom: 1px solid #ebeef5; }
+.ac-src-tag { cursor: pointer; }
+.ac-count { margin-left: 4px; font-weight: 600; }
+.ac-reserved { margin-left: 4px; font-size: 10px; opacity: 0.6; }
+.ac-list { flex: 1; overflow-y: auto; }
+.ac-empty { padding: 32px 0; text-align: center; color: #909399; font-size: 13px; }
+.ac-item { display: flex; gap: 8px; padding: 8px 6px; border-bottom: 1px solid #f2f4f7; cursor: pointer; }
+.ac-item:hover { background: #f5f7fa; }
+.ac-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; margin-top: 6px; }
+.ac-body { flex: 1; min-width: 0; }
+.ac-line1 { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ac-item-title { font-size: 13px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ac-line2 { display: flex; align-items: center; justify-content: space-between; margin-top: 2px; }
+.ac-src { font-size: 12px; color: #909399; }
+.ac-time { font-size: 12px; color: #c0c4cc; }
+.ac-detail { font-size: 12px; color: #606266; margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ac-foot { padding-top: 8px; border-top: 1px solid #ebeef5; font-size: 11px; color: #c0c4cc; text-align: center; }
+</style>
 
 <style scoped>
 .app-layout {

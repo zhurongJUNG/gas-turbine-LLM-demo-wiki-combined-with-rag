@@ -4,6 +4,7 @@
 LLM 走模型管理场景路由（root_cause），按事件窗组织数据摘要，结果缓存随分析结果。
 """
 
+import json
 import os
 import re
 import time
@@ -13,6 +14,7 @@ import pandas as pd
 from fastapi import APIRouter, HTTPException, Request, UploadFile, File
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel
+from sqlalchemy import func
 
 from src.diagnosis import service
 from src.diagnosis.service import (DEMO_DATA_DIR, UPLOAD_DIR, jobs, results,
@@ -71,16 +73,203 @@ def _resolve_dataset(name: str) -> str:
     raise HTTPException(404, f"数据集 {name} 不存在")
 
 
+# ---------------------------------------------------------------- 算法选择（模型管理-算法模型联动）
+def _load_model_config(mid: str) -> dict:
+    """轻量读取算法配置 json（不加载权重）。"""
+    cfg_path = os.path.join(os.path.dirname(service.__file__), "models", mid, f"{mid}.json")
+    if not os.path.exists(cfg_path):
+        raise HTTPException(404, f"算法 {mid} 不存在")
+    with open(cfg_path, "r", encoding="utf-8") as f:
+        return json.load(f)
+
+
+@router.get("/models")
+async def list_models():
+    """运行诊断可用算法：本地 models/ 目录 ∩ 模型管理注册表（取启用的）。"""
+    from src.services import model_registry_service
+    import re as _re
+
+    root = os.path.join(os.path.dirname(service.__file__), "models")
+    mids = sorted(d for d in os.listdir(root)
+                  if os.path.isdir(os.path.join(root, d)) and not d.startswith("__")
+                  and os.path.exists(os.path.join(root, d, f"{d}.json")))
+
+    # 注册表条目 → mid（从 file_path 提取 models/<mid>/）
+    reg_by_mid = {}
+    for m in model_registry_service.list_models()["models"]:
+        mm = _re.search(r"models[\\/](.+?)[\\/]", m.get("file_path") or "")
+        if mm:
+            reg_by_mid[mm.group(1)] = m
+
+    out = []
+    for mid in mids:
+        reg = reg_by_mid.get(mid)
+        out.append({
+            "mid": mid,
+            "name": (reg or {}).get("name") or mid,
+            "model_type": (reg or {}).get("model_type") or "xgb",
+            "type_label": (model_registry_service.TYPE_LABELS.get((reg or {}).get("model_type"))
+                           if reg else None) or "XGBoost 残差检测",
+            "version": (reg or {}).get("version") or "",
+            "status": (reg or {}).get("status") or "enabled",
+            "registered": reg is not None,
+            "target": (reg or {}).get("target") or "",
+            "description": (reg or {}).get("description") or "",
+        })
+    return {"models": out}
+
+
+def _realtime_tags(unit_id: str) -> list[dict]:
+    """时序库该机组可用标签（key/名称/数据量/时间范围）。"""
+    from src.db.engine import get_session
+    from src.db.models import TimeSeriesPoint, Parameter
+    with get_session() as session:
+        name_map = {p.key: p.name for p in session.query(Parameter).all()}
+        rows = (session.query(
+                    TimeSeriesPoint.parameter_key,
+                    func.count(TimeSeriesPoint.id),
+                    func.min(TimeSeriesPoint.timestamp),
+                    func.max(TimeSeriesPoint.timestamp))
+                .filter(TimeSeriesPoint.unit_id == unit_id)
+                .group_by(TimeSeriesPoint.parameter_key)
+                .order_by(TimeSeriesPoint.parameter_key).all())
+    return [{"key": k, "name": name_map.get(k) or k, "points": int(n),
+             "first": str(t0), "last": str(t1)} for k, n, t0, t1 in rows]
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"[\s_\-·．.（）()：:]", "", str(s)).lower()
+
+
+def _auto_match(model_name: str, tags: list[dict]) -> dict | None:
+    """算法测点中文名 → 实时标签自动匹配：规范名相等，或去 _value 等后缀后相等。"""
+    suffix = re.compile(r"_(value|referValue|coalLossValue|optimalLossValue)$")
+    by_norm: dict[str, dict] = {}
+    for t in tags:
+        base = suffix.sub("", t["key"])
+        for cand in {t["key"], base, t["name"]}:
+            by_norm.setdefault(_norm(cand), t)
+    for cand in (model_name, suffix.sub("", _norm(model_name))):
+        hit = by_norm.get(_norm(cand)) or by_norm.get(cand)
+        if hit:
+            return {"key": hit["key"], "name": hit["name"], "points": hit["points"]}
+    return None
+
+
+@router.get("/models/{mid}/fields")
+async def model_fields(mid: str, unit_id: str = "GT-01"):
+    """算法所需字段清单 + 实时标签自动匹配（数据-算法匹配关系的事实源）。"""
+    cfg = _load_model_config(mid)
+    measure = cfg.get("measure_points") or {}
+    if not measure:
+        raise HTTPException(422, f"算法 {mid} 配置缺少 measure_points，无法获取字段清单")
+    # 同名多后缀时 _value（原始值）优先于 _referValue/_coalLossValue 等派生值
+    tags = sorted(_realtime_tags(unit_id),
+                  key=lambda t: (0 if t["key"].endswith("_value") else 1, t["key"]))
+    required = []
+    for tag, name in measure.items():
+        required.append({"tag": tag, "name": name, "match": _auto_match(name, tags)})
+    return {"model_id": mid, "unit_id": unit_id,
+            "required": required, "realtime_tags": tags}
+
+
 # ---------------------------------------------------------------- 分析任务
 class AnalyzeRequest(BaseModel):
-    file_name: str
+    mode: str = "dataset"                  # dataset | realtime
+    file_name: str = ""                    # dataset 模式：数据集名
+    model_id: str = ""                     # 指定算法 mid；空则自动检测
+    unit_id: str = "GT-01"                 # realtime 模式
+    start: str = ""
+    end: str = ""
+    tag_mapping: dict = {}                 # realtime 模式：算法 tag → 实时 parameter_key
+
+
+REALTIME_MAX_ROWS = 500_000
+
+
+def _fetch_realtime_df(unit_id: str, start: str, end: str, tag_mapping: dict, required: set) -> pd.DataFrame:
+    """实时库取数 → 透视成 clean_df 同构（date + 算法 tag 列）。"""
+    from src.db.engine import get_session
+    from src.db.models import TimeSeriesPoint
+
+    inv = {v: k for k, v in tag_mapping.items()}
+    if len(inv) != len(tag_mapping):
+        dup = {v for v in tag_mapping.values() if list(tag_mapping.values()).count(v) > 1}
+        raise ValueError(f"多个算法字段映射到了同一实时标签: {', '.join(sorted(dup)[:3])}")
+    keys = list(inv.keys())
+    with get_session() as session:
+        rows = (session.query(TimeSeriesPoint.timestamp, TimeSeriesPoint.parameter_key,
+                              TimeSeriesPoint.value)
+                .filter(TimeSeriesPoint.unit_id == unit_id,
+                        TimeSeriesPoint.parameter_key.in_(keys),
+                        TimeSeriesPoint.timestamp >= pd.to_datetime(start),
+                        TimeSeriesPoint.timestamp <= pd.to_datetime(end))
+                .order_by(TimeSeriesPoint.timestamp).all())
+    if not rows:
+        raise ValueError("所选时间范围内没有映射标签的数据，请检查时间范围与字段匹配")
+
+    df = pd.DataFrame(rows, columns=["date", "key", "value"])
+    df["key"] = df["key"].map(inv)
+    wide = df.pivot_table(index="date", columns="key", values="value", aggfunc="mean")
+    wide = wide.reset_index()
+    for c in wide.columns:
+        if c != "date":
+            wide[c] = pd.to_numeric(wide[c], errors="coerce")
+    wide = (wide.dropna(axis=1, how="all")
+                .sort_values("date").drop_duplicates(subset=["date"]).reset_index(drop=True))
+    if len(wide) > REALTIME_MAX_ROWS:
+        raise ValueError(f"实时数据量过大（{len(wide)} 行 > {REALTIME_MAX_ROWS}），请缩小时间范围")
+    missing_cols = [t for t in required if t not in wide.columns]
+    if missing_cols:
+        raise ValueError(f"映射字段无数据列: {', '.join(missing_cols[:5])}")
+    return wide
 
 
 @router.post("/analyze")
 async def analyze(request: Request, req: AnalyzeRequest):
+    if req.mode == "realtime":
+        if not req.model_id or not req.start or not req.end or not req.tag_mapping:
+            raise HTTPException(422, "实时分析需要指定算法、时间范围与字段匹配")
+        cfg = _load_model_config(req.model_id)
+        required = set((cfg.get("measure_points") or {}).keys())
+        unmapped = [t for t in required if not req.tag_mapping.get(t)]
+        if unmapped:
+            raise HTTPException(422, f"有 {len(unmapped)} 个算法必需字段未匹配实时标签: "
+                                     f"{', '.join(unmapped[:5])} ...")
+        try:
+            wide = _fetch_realtime_df(req.unit_id, req.start, req.end, req.tag_mapping, required)
+        except ValueError as e:
+            raise HTTPException(422, str(e))
+
+        tmp = os.path.join(UPLOAD_DIR, f"realtime_{int(time.time() * 1000)}.pkl")
+        wide.to_pickle(tmp)
+        display = f"实时数据 {req.unit_id} {req.start[:16]}~{req.end[:16]} [{req.model_id}]"
+
+        def _runner(path, job):
+            try:
+                return run_pipeline(path, job, mid=req.model_id)
+            finally:
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+        try:
+            job_id = jobs.submit(tmp, display, _runner)
+        except RuntimeError as e:
+            os.remove(tmp)
+            raise HTTPException(409, str(e))
+        return {"job_id": job_id}
+
+    if not req.file_name:
+        raise HTTPException(422, "请选择数据集")
     source = _resolve_dataset(req.file_name)
+    if req.model_id:
+        _load_model_config(req.model_id)  # 校验算法存在
+        runner = lambda p, j: run_pipeline(p, j, mid=req.model_id)  # noqa: E731
+    else:
+        runner = run_pipeline
     try:
-        job_id = jobs.submit(source, req.file_name, run_pipeline)
+        job_id = jobs.submit(source, req.file_name, runner)
     except RuntimeError as e:
         raise HTTPException(409, str(e))
     return {"job_id": job_id}

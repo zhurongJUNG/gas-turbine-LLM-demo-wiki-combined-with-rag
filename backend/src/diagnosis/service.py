@@ -239,16 +239,18 @@ def _load_clean(source_path: str, model):
     return dp.clean_df
 
 
-def run_pipeline(source_path: str, job: Job, _get_model=get_model) -> AnalysisResult:
+def run_pipeline(source_path: str, job: Job, _get_model=get_model, mid: str = "") -> AnalysisResult:
+    """mid 为空时按数据列前缀自动检测；指定时直接使用该算法。"""
     t0 = time.time()
     job.stage, job.progress = "load", 5
 
-    model = _get_model(DEFAULT_MID)
+    model = _get_model(mid or DEFAULT_MID)
     clean_df = _load_clean(source_path, model)
-    mid = detect_mid(clean_df.columns)
-    if mid != DEFAULT_MID:
-        model = _get_model(mid)
-        clean_df = _load_clean(source_path, model)
+    if not mid:
+        mid = detect_mid(clean_df.columns)
+        if mid != DEFAULT_MID:
+            model = _get_model(mid)
+            clean_df = _load_clean(source_path, model)
 
     if "date" not in clean_df.columns:
         raise ValueError("数据缺少 date 时间列，无法分析")

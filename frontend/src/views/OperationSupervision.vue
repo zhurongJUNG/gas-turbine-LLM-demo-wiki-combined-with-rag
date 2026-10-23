@@ -1,7 +1,7 @@
 <script setup lang="ts">
 // 运行监督（PRD v2.0 四.1）— 数据集异动分析：实际/预测/残差曲线（异常标红）
 // + 事件分类告警列表。测点实时运行图由在线监测模块承担，此处为历史数据集驱动的深度分析。
-import { ref, onMounted, onUnmounted, computed } from 'vue'
+import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
 import VChart from 'vue-echarts'
 import { use } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
@@ -10,11 +10,62 @@ import {
   TooltipComponent, LegendComponent, GridComponent, DataZoomComponent,
 } from 'echarts/components'
 import * as api from '../api'
-import type { DiagnosisDataset, DiagnosisSummary, DiagnosisSeries } from '../api'
+import type { DiagnosisDataset, DiagnosisSummary, DiagnosisSeries, DiagnosisModel, DiagnosisField, DiagnosisRealtimeTag } from '../api'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Upload, Delete, VideoPlay } from '@element-plus/icons-vue'
+import { Upload, Delete, VideoPlay, Link } from '@element-plus/icons-vue'
 
 use([CanvasRenderer, LineChart, ScatterChart, TooltipComponent, LegendComponent, GridComponent, DataZoomComponent])
+
+// ── 数据来源 / 算法选择 ──
+const mode = ref<'dataset' | 'realtime'>('dataset')
+const models = ref<DiagnosisModel[]>([])
+const selectedModel = ref('')            // 算法 mid；'' 仅数据集模式可用（自动检测）
+const unitId = ref('GT-01')
+const timeRange = ref<[Date, Date] | null>(null)
+const fieldsLoading = ref(false)
+const fields = ref<DiagnosisField[]>([])
+const realtimeTags = ref<DiagnosisRealtimeTag[]>([])
+const mappingState = ref<Record<string, string>>({})   // 算法 tag → 实时 parameter_key
+const mappingVisible = ref(false)
+const fieldSearch = ref('')
+
+const modelOptions = computed(() => models.value.filter(m => m.registered && m.status === 'enabled'))
+const mappedCount = computed(() => fields.value.filter(f => mappingState.value[f.tag]).length)
+const filteredFields = computed(() => {
+  const q = fieldSearch.value.trim().toLowerCase()
+  if (!q) return fields.value
+  return fields.value.filter(f => f.tag.toLowerCase().includes(q) || f.name.toLowerCase().includes(q))
+})
+
+async function loadModels() {
+  const res = await api.getDiagnosisModels()
+  models.value = res.models
+  if (modelOptions.value.length && !modelOptions.value.some(m => m.mid === selectedModel.value)) {
+    selectedModel.value = modelOptions.value[0].mid
+  }
+}
+
+async function loadFields() {
+  if (!selectedModel.value) { fields.value = []; mappingState.value = {}; return }
+  fieldsLoading.value = true
+  try {
+    const res = await api.getDiagnosisModelFields(selectedModel.value, unitId.value)
+    fields.value = res.required
+    realtimeTags.value = res.realtime_tags
+    mappingState.value = {}
+    for (const f of res.required) {
+      if (f.match) mappingState.value[f.tag] = f.match.key
+    }
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '字段清单加载失败')
+  } finally {
+    fieldsLoading.value = false
+  }
+}
+
+watch([mode, selectedModel], ([m]) => {
+  if (m === 'realtime') loadFields()
+})
 
 // ── 数据集与任务 ──
 const datasets = ref<DiagnosisDataset[]>([])
@@ -53,16 +104,49 @@ async function removeDataset(name: string) {
   }
 }
 
+function fmtTime(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+}
+
 async function startAnalysis() {
-  if (!selectedFile.value) {
-    ElMessage.warning('请先选择数据集')
-    return
+  let payload: Parameters<typeof api.startDiagnosisAnalysis>[0]
+  if (mode.value === 'realtime') {
+    if (!selectedModel.value) {
+      ElMessage.warning('实时分析需要选择算法')
+      return
+    }
+    if (!timeRange.value) {
+      ElMessage.warning('请选择时间范围')
+      return
+    }
+    const missing = fields.value.filter(f => !mappingState.value[f.tag])
+    if (missing.length) {
+      ElMessage.warning(`有 ${missing.length} 个算法必需字段未匹配实时标签（如 ${missing[0].name}），请先完成字段匹配`)
+      mappingVisible.value = true
+      return
+    }
+    payload = {
+      mode: 'realtime',
+      model_id: selectedModel.value,
+      unit_id: unitId.value,
+      start: fmtTime(timeRange.value[0]),
+      end: fmtTime(timeRange.value[1]),
+      tag_mapping: { ...mappingState.value },
+    }
+  } else {
+    if (!selectedFile.value) {
+      ElMessage.warning('请先选择数据集')
+      return
+    }
+    payload = { mode: 'dataset', file_name: selectedFile.value }
+    if (selectedModel.value) payload.model_id = selectedModel.value
   }
   analyzing.value = true
   progress.value = 0
   stage.value = '提交任务'
   try {
-    const { job_id } = await api.startDiagnosisAnalysis(selectedFile.value)
+    const { job_id } = await api.startDiagnosisAnalysis(payload)
     pollTimer = window.setInterval(async () => {
       const job = await api.getDiagnosisJob(job_id)
       stage.value = job.stage
@@ -236,6 +320,7 @@ const alertById = computed(() => {
 const reportHtml = (rid: string) => window.open(api.diagnosisReportUrl(rid), '_blank')
 
 onMounted(async () => {
+  await loadModels()
   await loadDatasets()
   // 恢复最近一次分析结果
   try {
@@ -256,14 +341,43 @@ onUnmounted(stopPoll)
     <!-- 工具栏 -->
     <el-card shadow="never" class="toolbar-card">
       <div class="toolbar">
-        <el-select v-model="selectedFile" filterable placeholder="选择数据集" style="width: 320px">
-          <el-option v-for="d in datasets" :key="d.name" :value="d.name"
-            :label="`${d.name}（${d.kind === 'demo' ? '演示' : '上传'} ${d.size_mb}MB）`" />
+        <el-select v-model="selectedModel" filterable placeholder="选择算法" style="width: 300px">
+          <el-option v-if="mode === 'dataset'" value="" label="自动检测算法（按数据列前缀）" />
+          <el-option v-for="m in modelOptions" :key="m.mid" :value="m.mid"
+            :label="`${m.name}${m.version ? ' ' + m.version : ''}`">
+            <span>{{ m.name }}</span>
+            <span class="opt-meta">{{ m.type_label }} {{ m.version }}</span>
+          </el-option>
         </el-select>
-        <el-upload :show-file-list="false" accept=".xlsx" :before-upload="handleUpload" style="display:inline-block">
-          <el-button :icon="Upload">上传数据集</el-button>
-        </el-upload>
-        <el-button v-if="selectedFile" :icon="Delete" circle size="small" @click="removeDataset(selectedFile)" />
+        <el-radio-group v-model="mode">
+          <el-radio-button value="dataset">数据集</el-radio-button>
+          <el-radio-button value="realtime">实时数据</el-radio-button>
+        </el-radio-group>
+
+        <template v-if="mode === 'dataset'">
+          <el-select v-model="selectedFile" filterable placeholder="选择数据集" style="width: 300px">
+            <el-option v-for="d in datasets" :key="d.name" :value="d.name"
+              :label="`${d.name}（${d.kind === 'demo' ? '演示' : '上传'} ${d.size_mb}MB）`" />
+          </el-select>
+          <el-upload :show-file-list="false" accept=".xlsx" :before-upload="handleUpload" style="display:inline-block">
+            <el-button :icon="Upload">上传数据集</el-button>
+          </el-upload>
+          <el-button v-if="selectedFile" :icon="Delete" circle size="small" @click="removeDataset(selectedFile)" />
+        </template>
+
+        <template v-else>
+          <el-select v-model="unitId" style="width: 110px" @change="loadFields">
+            <el-option value="GT-01" label="GT-01" />
+          </el-select>
+          <el-date-picker v-model="timeRange" type="datetimerange" range-separator="~"
+            start-placeholder="开始时间" end-placeholder="结束时间" style="width: 360px" />
+          <el-button :icon="Link" :loading="fieldsLoading" @click="mappingVisible = true">
+            字段匹配
+            <el-tag v-if="fields.length" size="small" :type="mappedCount === fields.length ? 'success' : 'danger'"
+              style="margin-left: 4px;">{{ mappedCount }}/{{ fields.length }}</el-tag>
+          </el-button>
+        </template>
+
         <el-button type="primary" :icon="VideoPlay" :loading="analyzing" @click="startAnalysis">
           {{ analyzing ? '分析中' : '运行分析' }}
         </el-button>
@@ -276,6 +390,50 @@ onUnmounted(stopPoll)
         {{ stage }}
       </el-progress>
     </el-card>
+
+    <!-- 字段匹配（算法所需字段 ↔ 实时数据标签） -->
+    <el-dialog v-model="mappingVisible" title="数据-算法字段匹配" width="760px" destroy-on-close>
+      <div class="mapping-head">
+        <span>算法必需字段 <b>{{ mappedCount }}/{{ fields.length }}</b> 已匹配；
+          实时标签 <b>{{ realtimeTags.length }}</b> 个（{{ unitId }}）。自动匹配按名称进行，未匹配的请手动选择。</span>
+        <el-input v-model="fieldSearch" placeholder="搜索算法字段" clearable style="width: 200px" />
+      </div>
+      <el-table :data="filteredFields" v-loading="fieldsLoading" size="small" max-height="480">
+        <el-table-column label="算法字段" min-width="230">
+          <template #default="{ row }">
+            <div class="field-name">{{ row.name }}</div>
+            <div class="field-tag">{{ row.tag }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column min-width="260">
+          <template #header>
+            <span>实时数据标签（{{ mappedCount === fields.length ? '全部匹配' : '待补全' }}）</span>
+          </template>
+          <template #default="{ row }">
+            <el-select v-model="mappingState[row.tag]" filterable clearable
+              placeholder="选择实时标签" style="width: 100%">
+              <el-option v-for="t in realtimeTags" :key="t.key" :value="t.key"
+                :label="`${t.name}（${t.points} 点）`">
+                <span>{{ t.name }}</span>
+                <span class="opt-meta">{{ t.key }}</span>
+              </el-option>
+            </el-select>
+          </template>
+        </el-table-column>
+        <el-table-column label="数据范围" width="190">
+          <template #default="{ row }">
+            <span class="meta" v-if="realtimeTags.find(t => t.key === mappingState[row.tag])">
+              {{ realtimeTags.find(t => t.key === mappingState[row.tag])!.first?.slice(0, 10) }}
+              ~ {{ realtimeTags.find(t => t.key === mappingState[row.tag])!.last?.slice(0, 10) }}
+            </span>
+          </template>
+        </el-table-column>
+      </el-table>
+      <template #footer>
+        <el-button @click="mappingVisible = false">关闭</el-button>
+        <el-button type="primary" @click="mappingVisible = false">确定</el-button>
+      </template>
+    </el-dialog>
 
     <template v-if="summary">
       <!-- 概览指标 -->
@@ -360,7 +518,7 @@ onUnmounted(stopPoll)
       </el-card>
     </template>
 
-    <el-empty v-else-if="!analyzing" description="选择数据集并运行分析，或等待最近分析结果加载" />
+    <el-empty v-else-if="!analyzing" description="选择数据集或实时数据并运行分析，或等待最近分析结果加载" />
   </div>
 </template>
 
@@ -368,6 +526,10 @@ onUnmounted(stopPoll)
 .page-supervision { display: flex; flex-direction: column; gap: 14px; padding-bottom: 24px; }
 .toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .meta { font-size: 12px; color: #909399; }
+.opt-meta { float: right; font-size: 12px; color: #909399; margin-left: 12px; }
+.mapping-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 10px; font-size: 13px; color: #606266; flex-wrap: wrap; }
+.field-name { font-size: 13px; }
+.field-tag { font-size: 11px; color: #909399; font-family: Consolas, monospace; }
 .stat-card { border-radius: 8px; text-align: center; }
 .stat-num { font-size: 30px; font-weight: 700; line-height: 1.4; }
 .stat-label { font-size: 13px; color: #909399; }

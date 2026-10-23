@@ -1,4 +1,4 @@
-"""预警管理 API — 预警列表、预警详情。"""
+"""预警管理 API — 预警列表、预警详情、统一告警中心。"""
 
 from datetime import datetime
 import random
@@ -23,6 +23,117 @@ async def get_warnings(status: str = None):
     if status:
         warnings = [w for w in warnings if w["status"] == status]
     return {"warnings": warnings, "total": len(warnings)}
+
+
+# ================================================================
+# 统一告警中心 — 跨模块告警聚合（PRD v2.0 平台能力）
+#
+# 来源注册表：各业务模块注册 loader 即接入；未实现的模块 loader=None
+# （条目为空、available=False），功能上线后补充 loader 即可纳管。
+# ================================================================
+
+_LEVEL_MAP = {"高": "high", "中": "medium", "低": "low"}
+_SOURCE_DEFS = [
+    # (key, label, category, link, loader)
+    ("monitor", "在线监测", "阈值告警", "/monitor/global", "_load_monitor"),
+    ("energy", "能效智能分析", "能效分析告警", "/energy/realtime", "_load_energy"),
+    ("diagnosis", "运行诊断", "异动检测告警", "/diagnosis/warning", "_load_diagnosis"),
+    ("health", "健康评估", "健康评估告警", "/health", None),          # 预留
+    ("dispatch", "调度管理", "单据传输异常", "/schedule", None),      # 预留
+]
+
+
+def _mk(key: str, label: str, category: str, link: str, *, id_: str, title: str,
+        level: str, time_: str, detail: str = "", target: str = "",
+        status: str = "active") -> dict:
+    return {"id": f"{key}-{id_}", "source": key, "source_label": label,
+            "category": category, "title": title, "detail": detail,
+            "level": _LEVEL_MAP.get(level, "medium"), "time": time_,
+            "status": status, "target": target, "link": link}
+
+
+def _load_monitor() -> list[dict]:
+    """在线监测：实时参数阈值告警（实时数据引擎 warnings）+ 监测类预警。"""
+    key, label, category, link, _ = _SOURCE_DEFS[0]
+    items = []
+    try:
+        from src.data.connector import get_realtime_data
+        rt = get_realtime_data()
+        ts = rt.get("timestamp") or datetime.now().isoformat(timespec="seconds")
+        for i, w in enumerate(rt.get("warnings") or []):
+            items.append(_mk(key, label, category, link, id_=f"rt{i}",
+                             title=str(w), level="中", time_=str(ts),
+                             detail="实时监测参数超出阈值区间"))
+    except Exception:
+        pass
+    for w in MOCK_WARNINGS:
+        if w["status"] == "active" and w["source"] in ("预警诊断模型", "振动监测"):
+            items.append(_mk(key, label, category, link, id_=w["id"],
+                             title=w["message"], level=w["level"], time_=w["time"],
+                             detail=f"{w['parameter']} 当前 {w['value']}{w['unit']}，阈值 {w['threshold']}{w['unit']}",
+                             target=w["parameter"]))
+    return items
+
+
+def _load_energy() -> list[dict]:
+    """能效智能分析：能效模型类告警。"""
+    key, label, category, link, _ = _SOURCE_DEFS[1]
+    return [_mk(key, label, category, link, id_=w["id"], title=w["message"],
+                level=w["level"], time_=w["time"], status=w["status"],
+                detail=f"{w['parameter']} 当前 {w['value']}{w['unit']}，基准 {w['threshold']}{w['unit']}",
+                target=w["parameter"])
+            for w in MOCK_WARNINGS if w["source"] == "能效分析模型"]
+
+
+def _load_diagnosis() -> list[dict]:
+    """运行诊断：最近一次异动检测的模型/业务告警（内存 ResultStore）。"""
+    key, label, category, link, _ = _SOURCE_DEFS[2]
+    try:
+        from src.diagnosis.service import results
+        r = results.latest()
+        if r is None:
+            return []
+        sev_map = {"critical": "高", "warning": "中"}
+        return [_mk(key, label, category, link, id_=a["alert_id"],
+                    title=f"{a['tag_name']} {a['type_label']}",
+                    level=sev_map.get(a.get("severity"), "中"),
+                    time_=a["start_time"], target=a.get("tag_name", ""),
+                    detail=f"{a['start_time'][:16]}~{a['end_time'][:16]} "
+                           f"持续 {a['duration_min']}min，"
+                           f"最大残差 {a.get('metrics', {}).get('max_abs_res', '-')}")
+                for a in sorted(r.alerts, key=lambda x: x["start_time"], reverse=True)]
+    except Exception:
+        return []
+
+
+@router.get("/center")
+def warning_center():
+    """统一告警中心：跨模块告警聚合（未实现来源预留）。"""
+    import time as _time
+
+    by_source, items = [], []
+    for key, label, category, link, loader_name in _SOURCE_DEFS:
+        if loader_name is None:
+            by_source.append({"key": key, "label": label, "category": category,
+                              "count": 0, "available": False})
+            continue
+        try:
+            loaded = globals()[loader_name]()
+        except Exception:
+            loaded = []
+        items.extend(loaded)
+        by_source.append({"key": key, "label": label, "category": category,
+                          "count": len(loaded), "available": True})
+
+    items.sort(key=lambda x: x["time"], reverse=True)
+    return {
+        "generated_at": datetime.now().isoformat(timespec="seconds"),
+        "total": len(items),
+        "active_total": sum(1 for i in items if i["status"] == "active"),
+        "by_source": by_source,
+        "items": items[:200],
+        "server_now": _time.time(),
+    }
 
 
 @router.get("/{warning_id}")
