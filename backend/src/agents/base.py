@@ -35,15 +35,9 @@ class BaseAgent:
             logger.warning("LLM 初始化失败（工具直调用不受影响）: %s", e)
 
     def _create_llm(self) -> ChatOpenAI:
-        settings = get_settings()
-        return ChatOpenAI(
-            base_url=settings.active_llm_base_url,
-            api_key=settings.active_llm_api_key,
-            model=settings.active_llm_model_name,
-            temperature=settings.llm_temperature,
-            timeout=120,
-            max_retries=1,
-        )
+        # 模型管理场景路由（PRD v2.0 八.1）：子类通过 llm_scenario 指定场景
+        from src.services.llm_factory import create_chat_model
+        return create_chat_model(getattr(self, "llm_scenario", "chat"), timeout=120)
 
     def register_tool(self, tool: BaseTool):
         self._tools.append(tool)

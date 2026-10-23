@@ -141,7 +141,7 @@ onMounted(() => {
           @node-click="handleNodeClick"
           v-loading="loading"
         >
-          <template #default="{ node, data }">
+          <template #default="{ data }">
             <div style="display: flex; align-items: center; justify-content: space-between; width: 100%;">
               <span>{{ data.name }}</span>
               <el-button size="small" link type="primary" :icon="Plus"

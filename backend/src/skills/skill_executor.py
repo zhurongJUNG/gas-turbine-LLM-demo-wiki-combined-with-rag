@@ -146,15 +146,8 @@ class SkillExecutor:
         if self._llm is None:
             # 尝试初始化 LLM
             try:
-                from src.config import get_settings
-                from langchain_openai import ChatOpenAI
-                settings = get_settings()
-                self._llm = ChatOpenAI(
-                    base_url=settings.active_llm_base_url,
-                    api_key=settings.active_llm_api_key,
-                    model=settings.active_llm_model_name,
-                    temperature=0.3, timeout=120, max_retries=1,
-                )
+                from src.services.llm_factory import create_chat_model
+                self._llm = create_chat_model("chat", timeout=120)
             except Exception:
                 return {
                     "answer": skill_context,

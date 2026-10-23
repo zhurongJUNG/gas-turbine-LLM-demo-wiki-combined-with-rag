@@ -14,7 +14,6 @@ import time
 from langchain_openai import ChatOpenAI
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from src.config import get_settings
 from src.knowledge.wiki_manager import WikiManager
 
 logger = logging.getLogger(__name__)
@@ -51,15 +50,8 @@ class WikiQA:
         self._llm = self._create_llm()
 
     def _create_llm(self) -> ChatOpenAI:
-        settings = get_settings()
-        return ChatOpenAI(
-            base_url=settings.active_llm_base_url,
-            api_key=settings.active_llm_api_key,
-            model=settings.active_llm_model_name,
-            temperature=0.3,
-            timeout=120,
-            max_retries=1,
-        )
+        from src.services.llm_factory import create_chat_model
+        return create_chat_model("wiki", timeout=120)
 
     async def answer(self, query: str) -> dict:
         """基于 wiki 知识库回答问题。

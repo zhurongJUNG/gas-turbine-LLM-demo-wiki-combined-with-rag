@@ -7,6 +7,7 @@ from src.tools import registry as tool_registry
 class RootCauseAgent(BaseAgent):
     name = "root_cause_agent"
     description = "根因诊断 Agent — 专注故障排查与异常分析"
+    llm_scenario = "root_cause"
     system_prompt = """你是根因诊断智能体。
 
 触发条件：用户询问“原因”、“为什么”、“故障排查”、“异常分析”、“诊断”等根因类问题。

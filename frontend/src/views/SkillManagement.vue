@@ -77,16 +77,6 @@ function openCreateDialog() {
   dialogMode.value = 'create'; dialogVisible.value = true; resetForm()
 }
 
-function openEditDialog(skill: SkillDefinition) {
-  dialogMode.value = 'edit'; editingName.value = skill.name; dialogVisible.value = true
-  form.name = skill.name; form.description = skill.description; form.skill_type = skill.skill_type
-  form.version = skill.version; form.trigger_words = [...skill.trigger_words]
-  form.inputs = [...skill.inputs]; form.outputs = [...skill.outputs]
-  form.execution = { ...skill.execution }; form.enabled = skill.enabled
-  executionJson.value = JSON.stringify(skill.execution, null, 2)
-  triggerWordInput.value = ''
-}
-
 function resetForm() {
   form.name = ''; form.description = ''; form.skill_type = 'http'; form.version = '1.0.0'
   form.trigger_words = []; form.inputs = []; form.outputs = []; form.execution = {}
@@ -205,13 +195,6 @@ async function saveFile() {
   finally { fileSaving.value = false }
 }
 
-function fileCategory(path: string): string {
-  if (path.startsWith('assets/')) return '📦 assets'
-  if (path.startsWith('scripts/')) return '📜 scripts'
-  if (path.startsWith('references/')) return '📄 references'
-  return '📋 根目录'
-}
-
 function fileIcon(path: string): string {
   if (path.endsWith('.md')) return '📝'
   if (path.endsWith('.py')) return '🐍'
@@ -225,11 +208,10 @@ function fileIcon(path: string): string {
 
 function addTriggerWord() {
   const w = triggerWordInput.value.trim()
+  if (!form.trigger_words) form.trigger_words = []
   if (w && !form.trigger_words.includes(w)) { form.trigger_words.push(w); triggerWordInput.value = '' }
 }
-function removeTriggerWord(i: number) { form.trigger_words.splice(i, 1) }
-function addInput() { form.inputs.push({ name: '', type: 'string', description: '', required: true }) }
-function removeInput(i: number) { form.inputs.splice(i, 1) }
+function removeTriggerWord(i: number) { form.trigger_words?.splice(i, 1) }
 
 function skillTypeBadge(type: string) {
   const map: Record<string, { icon: string; color: string }> = {

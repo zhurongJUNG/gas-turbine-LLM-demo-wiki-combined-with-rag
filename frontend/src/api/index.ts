@@ -11,7 +11,6 @@ import type {
   LossAnalysisResult,
   BenchmarkAnalysisResult,
   DecompositionResult,
-  RootCauseResult,
   ChatRequest,
   ChatResponse,
   ChatSession,
@@ -27,6 +26,7 @@ import type {
   ModelListResponse,
   ModelTestResult,
   MaintenanceListResponse,
+  ExpertRule,
   ExpertRuleListResponse,
   VectorKBSourceListResponse,
   VectorRetrieveResponse,
@@ -66,7 +66,7 @@ import type {
   ChangePasswordRequest,
 } from '../types'
 
-const http = axios.create({
+export const http = axios.create({
   baseURL: '/api',
   timeout: 30000,
   headers: { 'Content-Type': 'application/json' },
@@ -435,6 +435,36 @@ export async function getExpertRules(): Promise<ExpertRuleListResponse> {
   return res.data
 }
 
+export interface ExpertRulePayload {
+  id: string
+  name: string
+  condition: string
+  conclusion: string
+  confidence: number
+  severity: string
+  related_params: string[]
+  recommended_actions: string
+  symptom_tag: string
+  subsystem_tag: string
+  root_cause_tag: string
+  trigger_rule_id: string
+}
+
+export async function createExpertRule(data: ExpertRulePayload): Promise<ExpertRule> {
+  const res = await http.post<ExpertRule>('/knowledge/knowledge/rules', data)
+  return res.data
+}
+
+export async function updateExpertRule(id: string, data: ExpertRulePayload): Promise<ExpertRule> {
+  const res = await http.put<ExpertRule>(`/knowledge/knowledge/rules/${id}`, data)
+  return res.data
+}
+
+export async function deleteExpertRule(id: string): Promise<{ success: boolean }> {
+  const res = await http.delete(`/knowledge/knowledge/rules/${id}`)
+  return res.data
+}
+
 export async function getCausalGraph(): Promise<CausalGraph> {
   const res = await http.get<CausalGraph>('/knowledge/knowledge/causal-graph')
   return res.data
@@ -745,6 +775,268 @@ export async function getImportJobPreview(jobId: number): Promise<ImportPreview>
   return res.data
 }
 
+// ---- 模型管理（PRD v2.0 八.1：LLM 多模型接入 + ML 算法纳管，admin） ----
+
+export interface LlmModelEntry {
+  id: string
+  name: string
+  base_url: string
+  api_key: string            // 掩码回显
+  has_key: boolean
+  model_name: string
+  temperature: number
+  max_tokens: number
+  timeout: number
+  thinking_disabled: boolean
+  enabled: boolean
+  remark: string
+  created_at?: string
+  updated_at?: string
+  last_check?: string
+  status?: string
+}
+
+export interface LlmModelListResponse {
+  models: LlmModelEntry[]
+  total: number
+  default_model_id: string | null
+  scenario_routes: Record<string, string>
+  scenarios: { key: string; label: string }[]
+  fallback: { base_url: string; model_name: string; source: string }
+}
+
+export interface LlmModelPayload {
+  name: string
+  base_url: string
+  api_key: string
+  model_name: string
+  temperature: number
+  max_tokens: number
+  timeout: number
+  thinking_disabled: boolean
+  enabled: boolean
+  remark: string
+}
+
+export async function getLlmModels(): Promise<LlmModelListResponse> {
+  const res = await http.get<LlmModelListResponse>('/models/llm-models')
+  return res.data
+}
+
+export async function createLlmModel(data: LlmModelPayload): Promise<LlmModelEntry> {
+  const res = await http.post<LlmModelEntry>('/models/llm-models', data)
+  return res.data
+}
+
+export async function updateLlmModel(id: string, data: LlmModelPayload): Promise<LlmModelEntry> {
+  const res = await http.put<LlmModelEntry>(`/models/llm-models/${id}`, data)
+  return res.data
+}
+
+export async function deleteLlmModel(id: string): Promise<{ success: boolean }> {
+  const res = await http.delete(`/models/llm-models/${id}`)
+  return res.data
+}
+
+export async function testLlmModel(id: string): Promise<{ success: boolean; latency_ms?: number; error?: string; reply_preview?: string }> {
+  const res = await http.post(`/models/llm-models/${id}/test`, {}, { timeout: 70000 })
+  return res.data
+}
+
+export async function setLlmRouting(data: {
+  default_model_id?: string | null
+  scenario_routes?: Record<string, string>
+}): Promise<{ default_model_id: string | null; scenario_routes: Record<string, string> }> {
+  const res = await http.put('/models/llm-models-routing', data)
+  return res.data
+}
+
+export interface MlModelEntry {
+  id: string
+  name: string
+  model_type: string
+  target: string
+  version: string
+  status: 'enabled' | 'disabled'
+  file_path: string
+  description: string
+  created_at?: string
+  updated_at?: string
+}
+
+export interface MlModelListResponse {
+  models: MlModelEntry[]
+  total: number
+  type_options: { key: string; label: string }[]
+}
+
+export interface MlModelPayload {
+  name: string
+  model_type: string
+  target: string
+  version: string
+  status: string
+  file_path: string
+  description: string
+}
+
+export async function getMlModels(): Promise<MlModelListResponse> {
+  const res = await http.get<MlModelListResponse>('/models/ml-models')
+  return res.data
+}
+
+export async function createMlModel(data: MlModelPayload): Promise<MlModelEntry> {
+  const res = await http.post<MlModelEntry>('/models/ml-models', data)
+  return res.data
+}
+
+export async function updateMlModel(id: string, data: MlModelPayload): Promise<MlModelEntry> {
+  const res = await http.put<MlModelEntry>(`/models/ml-models/${id}`, data)
+  return res.data
+}
+
+export async function deleteMlModel(id: string): Promise<{ success: boolean }> {
+  const res = await http.delete(`/models/ml-models/${id}`)
+  return res.data
+}
+
+// ---- 运行诊断（PRD v2.0 四：数据集 / 异动检测 / 事件告警 / 异动根因分析） ----
+
+export interface DiagnosisDataset { name: string; kind: 'demo' | 'upload'; size_mb: number }
+
+export interface DiagnosisAlert {
+  alert_id: string
+  type: string
+  type_label: string
+  tag: string
+  tag_name: string
+  start_time: string
+  end_time: string
+  duration_min: number
+  n_samples: number
+  severity: 'critical' | 'warning' | 'info'
+  metrics: Record<string, unknown>
+  detail: Record<string, unknown>
+  related_alert_ids: string[]
+}
+
+export interface DiagnosisEvent {
+  no: number
+  label: string
+  start: string
+  end: string
+  alert_ids: string[]
+  load_sync: boolean
+}
+
+export interface DiagnosisTagMeta {
+  tag: string
+  name: string
+  n_samples: number
+  anomaly_count: number
+  rmse: number | null
+  has_alert: boolean
+  ref?: boolean
+}
+
+export interface DiagnosisSummary {
+  result_id: string
+  file: string
+  rows: number
+  date_range: string[]
+  phase_counts: Record<string, number>
+  win_size: number
+  tags: DiagnosisTagMeta[]
+  alerts: DiagnosisAlert[]
+  alert_total: number
+  events: DiagnosisEvent[]
+  business: { sensor_limit_n: number; control_limit_n: number; dead_point_n: number }
+}
+
+export interface DiagnosisSeries {
+  tag: string
+  name: string
+  dates: string[]
+  n_samples: number
+  anomaly_count: number
+  is_ref: boolean
+  actual: (number | null)[]
+  pred: (number | null)[]
+  residual: (number | null)[]
+  anomaly: number[]
+  lower?: (number | null)[]
+  upper?: (number | null)[]
+}
+
+export async function getDiagnosisDatasets(): Promise<{ datasets: DiagnosisDataset[] }> {
+  const res = await http.get('/diagnosis/datasets')
+  return res.data
+}
+
+export async function uploadDiagnosisDataset(file: File): Promise<{ success: boolean; name: string }> {
+  const form = new FormData()
+  form.append('file', file)
+  const res = await http.post('/diagnosis/datasets/upload', form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+    timeout: 300000,
+  })
+  return res.data
+}
+
+export async function deleteDiagnosisDataset(name: string): Promise<{ success: boolean }> {
+  const res = await http.delete(`/diagnosis/datasets/${encodeURIComponent(name)}`)
+  return res.data
+}
+
+export async function startDiagnosisAnalysis(fileName: string): Promise<{ job_id: string }> {
+  const res = await http.post('/diagnosis/analyze', { file_name: fileName }, { timeout: 60000 })
+  return res.data
+}
+
+export async function getDiagnosisJob(jobId: string): Promise<{
+  job_id: string; status: string; stage: string; progress: number; result_id: string | null; error: string | null
+}> {
+  const res = await http.get(`/diagnosis/jobs/${jobId}`)
+  return res.data
+}
+
+export async function getLatestDiagnosis(): Promise<{ summary: DiagnosisSummary | null }> {
+  const res = await http.get('/diagnosis/latest')
+  return res.data
+}
+
+export async function getDiagnosisSummary(resultId: string): Promise<DiagnosisSummary> {
+  const res = await http.get(`/diagnosis/results/${resultId}/summary`)
+  return res.data
+}
+
+export async function getDiagnosisSeries(resultId: string, tag: string): Promise<DiagnosisSeries> {
+  const res = await http.get(`/diagnosis/results/${resultId}/series`, { params: { tag }, timeout: 120000 })
+  return res.data
+}
+
+export interface DiagnosisLlmAnalysis {
+  source: 'llm' | 'fallback'
+  rules_hit: { id: string; name: string; condition: string; conclusion: string; confidence: number; recommended_actions: string }[]
+  wiki_entries: { title: string; id: string; excerpt: string }[]
+  events: DiagnosisEvent[]
+  answer: string
+  elapsed_ms: number
+}
+
+export async function runDiagnosisLlmAnalysis(
+  resultId: string,
+  focusTags: string[] = [],
+): Promise<DiagnosisLlmAnalysis> {
+  const res = await http.post(`/diagnosis/results/${resultId}/llm-analysis`,
+    { focus_tags: focusTags }, { timeout: 360000 })
+  return res.data
+}
+
+export function diagnosisReportUrl(resultId: string): string {
+  return `/api/diagnosis/results/${resultId}/report`
+}
+
 // ---- Auth ----
 
 export async function login(data: LoginRequest): Promise<LoginResponse> {
@@ -879,4 +1171,116 @@ export async function getParameterTrend(parameterKey: string, params: {
     },
   })
   return res.data
+}
+
+// ---- 统一接口资源管理 (admin) ----
+
+export interface IntegrationApi {
+  id: string
+  name: string
+  system: string
+  method: string
+  url: string
+  auth_type: 'none' | 'bearer' | 'basic' | 'apikey'
+  auth_token: string
+  header_key: string
+  headers: string
+  body: string
+  timeout: number
+  description: string
+  enabled: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface IntegrationApiPayload {
+  name: string
+  system: string
+  method: string
+  url: string
+  auth_type: string
+  auth_token: string
+  header_key: string
+  headers: string
+  body: string
+  timeout: number
+  description: string
+  enabled: boolean
+}
+
+export interface IntegrationLogEntry {
+  id: string
+  api_id: string
+  api_name: string
+  system: string
+  method: string
+  url: string
+  request_headers: string
+  request_body: string
+  status_code: number | null
+  ok: boolean
+  elapsed_ms: number
+  response_excerpt: string
+  error: string
+  source: string
+  created_at: string
+}
+
+export interface IntegrationDebugResult {
+  success: boolean
+  status_code?: number
+  elapsed_ms?: number
+  content_type?: string
+  response_headers?: Record<string, string>
+  response_body?: string
+  error?: string
+}
+
+export async function getIntegrationApis(): Promise<{ apis: IntegrationApi[] }> {
+  const res = await http.get<{ apis: IntegrationApi[] }>('/integration/apis')
+  return res.data
+}
+
+export async function createIntegrationApi(data: IntegrationApiPayload): Promise<IntegrationApi> {
+  const res = await http.post<IntegrationApi>('/integration/apis', data)
+  return res.data
+}
+
+export async function updateIntegrationApi(id: string, data: IntegrationApiPayload): Promise<IntegrationApi> {
+  const res = await http.put<IntegrationApi>(`/integration/apis/${id}`, data)
+  return res.data
+}
+
+export async function deleteIntegrationApi(id: string): Promise<{ success: boolean }> {
+  const res = await http.delete(`/integration/apis/${id}`)
+  return res.data
+}
+
+export async function testIntegrationApi(
+  id: string,
+  overrides: { headers?: string; body?: string },
+): Promise<IntegrationDebugResult> {
+  const res = await http.post<IntegrationDebugResult>(`/integration/apis/${id}/test`, overrides, { timeout: 130000 })
+  return res.data
+}
+
+export async function getIntegrationLogs(params?: { api_id?: string; limit?: number; offset?: number }): Promise<{ total: number; logs: IntegrationLogEntry[] }> {
+  const res = await http.get<{ total: number; logs: IntegrationLogEntry[] }>('/integration/logs', { params })
+  return res.data
+}
+
+export async function clearIntegrationLogs(apiId?: string): Promise<{ success: boolean; removed: number }> {
+  const res = await http.delete<{ success: boolean; removed: number }>('/integration/logs', { params: apiId ? { api_id: apiId } : {} })
+  return res.data
+}
+
+// ---- 智能助手对话导出 ----
+
+export async function exportChatDocx(
+  messages: { role: string; content: string; citations?: { label: string; summary: string }[] }[],
+  title: string,
+): Promise<void> {
+  const res = await http.post('/chat/export-docx', { messages, title }, { responseType: 'blob' })
+  const safe = title.replace(/[\\/:*?"<>|]/g, '_')
+  _triggerBlobDownload(res.data, `${safe}.docx`)
 }

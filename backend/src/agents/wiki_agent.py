@@ -7,6 +7,7 @@ from src.tools import registry as tool_registry
 class WikiAgent(BaseAgent):
     name = "wiki_agent"
     description = "知识库问答 Agent — 用于检索规程/标准/处理方案等技术问答"
+    llm_scenario = "wiki"
     system_prompt = """你是技术知识问答智能体。
 
 触发条件：用户询问检修规程、设备参数、操作规范、技术标准、处理方案等纯知识类问题。

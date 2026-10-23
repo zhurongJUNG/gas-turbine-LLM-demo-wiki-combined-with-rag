@@ -117,7 +117,9 @@ const chartOption = computed(() => {
   if (hasNewFormat) {
     // 新格式：每个参数独立 {timestamp: [], values: []}
     selectedParams.value.forEach((key, idx) => {
-      const paramData = chartData.value[key]
+      // 新格式下每个 key 对应 {timestamp: [], values: []}，与旧列式类型声明不同，这里断言
+      const paramData = chartData.value[key] as unknown as
+        { timestamp?: (string | number)[]; values?: (number | null)[] } | undefined
       const timestamps = paramData?.timestamp || []
       const values = paramData?.values || []
       if (timestamps.length === 0) return
@@ -553,7 +555,7 @@ onMounted(async () => {
               </div>
               <el-progress :percentage="s.contribution_to_total" :show-text="false" :color="s.main_value > 0 ? '#f56c6c' : '#67c23a'" />
               <div v-if="s.factors?.length" style="font-size:11px; color:#909399; margin-top:2px;">
-                主要因素：<span v-for="(f, i) in s.factors.slice(0,3)" :key="f.name">{{ i > 0 ? '、' : '' }}{{ f.name }}({{ f.main_value }})</span>
+                主要因素：<span v-for="(f, i) in s.factors.slice(0,3)" :key="f.name">{{ i ? '、' : '' }}{{ f.name }}({{ f.main_value }})</span>
               </div>
             </div>
           </div>

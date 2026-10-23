@@ -1,9 +1,11 @@
-"""智能对话 API — 对话接口（同步 + WebSocket）。"""
+"""智能对话 API — 对话接口（同步 + WebSocket）+ 对话导出。"""
 
 import asyncio
+import re
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FuturesTimeoutError
 
 from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import StreamingResponse
 
 from src.api.routes.chat_sessions import append_message
 
@@ -237,3 +239,155 @@ async def chat_websocket(websocket: WebSocket):
                 })
     except WebSocketDisconnect:
         pass
+
+
+# ─────────────────────────────────────────────
+# 对话导出（Markdown → Word .docx）
+# ─────────────────────────────────────────────
+
+_INLINE_RE = re.compile(r"(\*\*[^*]+\*\*|`[^`]+`)")
+
+
+def _add_inline_runs(paragraph, text: str):
+    """把带 **粗体** / `代码` 行内标记的文本写入段落。"""
+    for part in _INLINE_RE.split(text):
+        if not part:
+            continue
+        if part.startswith("**") and part.endswith("**") and len(part) > 4:
+            run = paragraph.add_run(part[2:-2])
+            run.bold = True
+        elif part.startswith("`") and part.endswith("`") and len(part) > 2:
+            run = paragraph.add_run(part[1:-1])
+            run.font.name = "Consolas"
+        else:
+            paragraph.add_run(part)
+
+
+def _render_markdown(doc, text: str):
+    """将 LLM 回复的 Markdown 渲染为 Word 段落（标题/列表/代码块/表格/行内标记）。"""
+    from docx.shared import Pt
+
+    lines = (text or "").split("\n")
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+
+        # 代码块
+        if line.strip().startswith("```"):
+            block = []
+            i += 1
+            while i < len(lines) and not lines[i].strip().startswith("```"):
+                block.append(lines[i])
+                i += 1
+            i += 1  # 跳过结尾 ```
+            for bl in block:
+                p = doc.add_paragraph()
+                run = p.add_run(bl if bl else " ")
+                run.font.name = "Consolas"
+                run.font.size = Pt(9.5)
+            continue
+
+        # 表格（连续 | 分隔行）
+        if line.strip().startswith("|") and "|" in line.strip()[1:]:
+            rows = []
+            while i < len(lines) and lines[i].strip().startswith("|"):
+                cells = [c.strip() for c in lines[i].strip().strip("|").split("|")]
+                if not all(re.fullmatch(r":?-{2,}:?", c) for c in cells):  # 跳过分隔行
+                    rows.append(cells)
+                i += 1
+            if rows:
+                ncols = max(len(r) for r in rows)
+                table = doc.add_table(rows=len(rows), cols=ncols)
+                table.style = "Table Grid"
+                for ri, row in enumerate(rows):
+                    for ci in range(ncols):
+                        cell = table.cell(ri, ci)
+                        cell.text = row[ci] if ci < len(row) else ""
+                        if ri == 0:
+                            for r in cell.paragraphs[0].runs:
+                                r.bold = True
+                doc.add_paragraph()  # 表后空行
+            continue
+
+        stripped = line.strip()
+
+        # 标题
+        m = re.match(r"^(#{1,4})\s+(.*)$", stripped)
+        if m:
+            level = min(len(m.group(1)) + 1, 4)  # 会话内容整体已有 heading2，正文小节再降一级
+            doc.add_heading(m.group(2), level=level)
+            i += 1
+            continue
+
+        # 无序 / 有序列表
+        m = re.match(r"^[-*+]\s+(.*)$", stripped)
+        if m:
+            p = doc.add_paragraph(style="List Bullet")
+            _add_inline_runs(p, m.group(1))
+            i += 1
+            continue
+        m = re.match(r"^\d+[.、)]\s+(.*)$", stripped)
+        if m:
+            p = doc.add_paragraph(style="List Number")
+            _add_inline_runs(p, m.group(1))
+            i += 1
+            continue
+
+        # 空行跳过，其余按段落
+        if stripped:
+            p = doc.add_paragraph()
+            _add_inline_runs(p, stripped)
+        i += 1
+
+
+@router.post("/export-docx")
+async def export_docx(request: Request):
+    """将智能助手对话导出为 Word 文档。"""
+    import io
+    import urllib.parse
+    from datetime import datetime
+
+    from docx import Document
+    from docx.oxml.ns import qn
+    from docx.shared import Pt
+
+    body = await request.json()
+    title = (body.get("title") or "智能助手对话").strip()
+    messages = body.get("messages") or []
+    if not messages:
+        from fastapi import HTTPException
+        raise HTTPException(422, "对话内容为空，无法导出")
+
+    doc = Document()
+    normal = doc.styles["Normal"]
+    normal.font.name = "Calibri"
+    normal.font.size = Pt(11)
+    normal.element.rPr.rFonts.set(qn("w:eastAsia"), "微软雅黑")
+
+    doc.add_heading(title, 0)
+    doc.add_paragraph(f"导出时间：{datetime.now().strftime('%Y-%m-%d %H:%M:%S')}　·　共 {len(messages)} 条消息")
+
+    for msg in messages:
+        role = "我" if msg.get("role") == "user" else "智能助手"
+        doc.add_heading(role, level=2)
+        _render_markdown(doc, msg.get("content", ""))
+        citations = msg.get("citations") or []
+        if citations:
+            p = doc.add_paragraph()
+            run = p.add_run("数据来源")
+            run.bold = True
+            for cit in citations:
+                cp = doc.add_paragraph(style="List Bullet")
+                cr = cp.add_run(f"{cit.get('label', '')}：{cit.get('summary', '')}")
+                cr.italic = True
+                cr.font.size = Pt(9.5)
+
+    buffer = io.BytesIO()
+    doc.save(buffer)
+    buffer.seek(0)
+    filename = urllib.parse.quote(f"{title}.docx")
+    return StreamingResponse(
+        buffer,
+        media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        headers={"Content-Disposition": f"attachment; filename*=UTF-8''{filename}"},
+    )

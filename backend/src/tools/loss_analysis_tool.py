@@ -40,7 +40,7 @@ LOSS_HIERARCHY: dict[str, list[str]] = {
         "余热锅炉烟气压损", "余热锅炉排烟温度",
     ],
     "汽机效率": [
-        "汽机高压主蒸汽压力", "汽机高压主蒸汽温度", "凝汽器压力",
+        "汽机高压主蒸汽压力", "汽机高压主蒸汽温度", "凝汽器压力","端差","循环冷却水进口温度",
         "高压缸效率", "再热蒸汽压损", "再热蒸汽温度", "过冷度",
     ],
 }
@@ -222,7 +222,7 @@ def _build_report(total: dict, subsystems: list[dict], factor_ranking: list[dict
         if not s.get("main_value"):
             continue
         lines.append(f"  {s['name']}：{s['main_value']} g/kWh（权重 {s['contribution_to_total']}%）")
-        for f in s["factors"][:3]:
+        for f in s["factors"][:5]:
             lines.append(f"    └ {f['name']}：{f[main_field]} g/kWh（本子系统权重 {f['contribution_to_subsystem']}%）")
     lines.append(f"\n── 因素耗差排名（{mode_label}，Top 5）──")
     for f in factor_ranking[:5]:

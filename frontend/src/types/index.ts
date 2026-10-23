@@ -60,6 +60,8 @@ export interface LossNode {
   optimalLossValue: number | null
   value?: number | null
   referValue?: number | null
+  /** 当前评估模式下的主值（coal 或 optimal，后端按 mode 计算） */
+  main_value?: number | null
 }
 
 /** 因素节点（含子系统内权重） */

@@ -107,9 +107,9 @@ function navigateTo(path: string) {
       <!-- Quick Navigation -->
       <h4 class="section-title" style="margin-top: 20px">快捷操作</h4>
       <div class="nav-buttons">
-        <el-button type="primary" @click="navigateTo('/efficiency')">能效分析</el-button>
-        <el-button type="warning" @click="navigateTo('/loss')">耗差分析</el-button>
-        <el-button type="danger" @click="navigateTo('/root-cause')">根因诊断</el-button>
+        <el-button type="primary" @click="navigateTo('/monitor/global')">能效分析</el-button>
+        <el-button type="warning" @click="navigateTo('/energy/realtime')">耗差分析</el-button>
+        <el-button type="danger" @click="navigateTo('/energy/root-cause')">根因诊断</el-button>
       </div>
     </template>
   </el-drawer>

@@ -104,6 +104,86 @@ async def run_historical_loss_analysis_route(request: Request):
     return {"tool": "historical_loss_analysis", "result": result}
 
 
+@router.post("/daily-loss")
+async def run_daily_loss_analysis(request: Request):
+    """按日汇总耗差：对区间内每一天执行历史耗差分析，提取当日总量与因素排名。
+
+    用于「每日耗差」页面（PRD v2.0 三.3.2）。区间上限 31 天，避免逐日分析过慢。
+    """
+    body = {}
+    try:
+        body = await request.json()
+    except Exception:
+        pass
+
+    start = body.get("start", "")
+    end = body.get("end", "")
+    unit_id = body.get("unit_id", "GT-01")
+    mode = body.get("mode", "coal")
+
+    import pandas as pd
+    from src.tools.loss_analysis_tool import run_historical_loss_analysis
+
+    if not start or not end:
+        return {"tool": "daily_loss_analysis", "error": "请指定时间范围"}
+
+    try:
+        start_dt = pd.to_datetime(start)
+        end_dt = pd.to_datetime(end)
+    except Exception:
+        return {"tool": "daily_loss_analysis", "error": "时间格式无效"}
+
+    days = pd.date_range(start_dt.normalize(), end_dt.normalize(), freq="D")
+    if len(days) == 0:
+        return {"tool": "daily_loss_analysis", "error": "时间范围内没有完整日期"}
+    if len(days) > 31:
+        return {"tool": "daily_loss_analysis", "error": "时间范围过大，最多支持 31 天"}
+
+    main_field = "coalLossValue" if mode == "coal" else "optimalLossValue"
+    daily: list[dict] = []
+    factor_names: list[str] = []
+
+    for day in days:
+        day_start = day.strftime("%Y-%m-%d 00:00:00")
+        day_end = (day + pd.Timedelta(days=1)).strftime("%Y-%m-%d 00:00:00")
+        r = run_historical_loss_analysis(day_start, day_end, unit_id, "1h", mode)
+        if r.get("error"):
+            continue
+
+        total_main = (r.get("total") or {}).get("main_value")
+        ranking = r.get("factor_ranking") or []
+        top_factors = [
+            {"name": f["name"], "main_value": f["main_value"]}
+            for f in ranking[:5]
+            if f.get("main_value") is not None
+        ]
+        for f in top_factors:
+            if f["name"] not in factor_names:
+                factor_names.append(f["name"])
+
+        daily.append({
+            "date": day.strftime("%Y-%m-%d"),
+            "total_main_value": total_main,
+            "total_coal_loss": (r.get("total") or {}).get("coalLossValue"),
+            "total_optimal_loss": (r.get("total") or {}).get("optimalLossValue"),
+            "point_count": r.get("total_data_points", 0),
+            "zone_strategy": r.get("zone_strategy"),
+            "top_factors": top_factors,
+        })
+
+    return {
+        "tool": "daily_loss_analysis",
+        "result": {
+            "mode": "daily",
+            "eval_mode": mode,
+            "main_field": main_field,
+            "period": {"start": start, "end": end},
+            "factor_names": factor_names,
+            "days": daily,
+        },
+    }
+
+
 @router.post("/qa")
 async def analysis_qa(request: Request):
     """数据问答：综合 耗差分析 + 所选参数统计摘要 + 知识库检索 三源，由 LLM 作答。"""

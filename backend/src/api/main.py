@@ -19,7 +19,7 @@ from src.core.scheduler import Scheduler
 from src.core.trigger_engine import TriggerEngine
 from src.knowledge.wiki_manager import WikiManager
 
-from src.api.routes import monitoring, analysis, chat, chat_sessions, schedule, warning, dictionary, knowledge, workflow, skills, data_import, historical, data_source, auth, users, organizations
+from src.api.routes import monitoring, analysis, chat, chat_sessions, schedule, warning, dictionary, knowledge, workflow, skills, data_import, historical, data_source, auth, users, organizations, model_management, diagnosis, integration
 
 logger = logging.getLogger(__name__)
 
@@ -172,6 +172,9 @@ app.include_router(data_source.router, prefix="/api/data-source", tags=["数据�
 app.include_router(auth.router, prefix="/api/auth", tags=["认证"])
 app.include_router(users.router, prefix="/api/users", tags=["用户管理"])
 app.include_router(organizations.router, prefix="/api/organizations", tags=["组织管理"])
+app.include_router(model_management.router, prefix="/api/models", tags=["模型管理"])
+app.include_router(diagnosis.router, prefix="/api/diagnosis", tags=["运行诊断"])
+app.include_router(integration.router, prefix="/api/integration", tags=["接口管理"])
 
 
 @app.get("/api/health")

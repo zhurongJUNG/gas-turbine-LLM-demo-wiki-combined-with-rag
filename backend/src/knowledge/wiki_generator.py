@@ -10,7 +10,6 @@ from typing import Optional
 from langchain_openai import ChatOpenAI
 from langchain_core.messages import HumanMessage, SystemMessage
 
-from src.config import get_settings
 from src.knowledge.wiki_manager import WikiManager, WikiEntry
 from src.knowledge.document_parser import ParsedDocument
 
@@ -63,15 +62,8 @@ class WikiGenerator:
         self._llm = self._create_llm()
 
     def _create_llm(self) -> ChatOpenAI:
-        settings = get_settings()
-        return ChatOpenAI(
-            base_url=settings.active_llm_base_url,
-            api_key=settings.active_llm_api_key,
-            model=settings.active_llm_model_name,
-            temperature=0.3,
-            timeout=180,
-            max_retries=1,
-        )
+        from src.services.llm_factory import create_chat_model
+        return create_chat_model("wiki", timeout=180)
 
     async def process_document(self, file_path: str, parsed: ParsedDocument) -> dict:
         """完整文档入库流程：解析 → 生成词条 → 写入文件 → 更新索引。

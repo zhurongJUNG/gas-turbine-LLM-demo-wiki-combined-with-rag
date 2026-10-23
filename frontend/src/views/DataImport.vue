@@ -1,14 +1,13 @@
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { UploadFilled, Delete, Download, Refresh } from '@element-plus/icons-vue'
+import { UploadFilled, Delete, Refresh } from '@element-plus/icons-vue'
 import type { UploadFile } from 'element-plus'
 import {
   uploadDataFile,
   executeImport,
   getImportJobs,
   deleteImportJob,
-  getImportJobStatus,
   getImportJobPreview,
   getParameters,
   getImportTimeFormats,
@@ -60,16 +59,6 @@ const groupedParams = computed(() => {
     groups[sub].push({ key: (p as any).key || p.name.replace(/ /g, '_'), name: p.name, unit: p.unit })
   }
   return groups
-})
-
-const paramOptions = computed(() => {
-  const opts: { label: string; value: string; group: string }[] = []
-  for (const [group, items] of Object.entries(groupedParams.value)) {
-    for (const item of items) {
-      opts.push({ label: `${item.name} (${item.unit})`, value: item.key, group })
-    }
-  }
-  return opts
 })
 
 // ────── 方法 ──────
@@ -489,7 +478,7 @@ loadTimeFormats()
       >
         <template #extra>
           <el-button type="primary" @click="resetImport">继续导入</el-button>
-          <el-button @click="$router.push('/historical')">查看历史数据</el-button>
+          <el-button @click="$router.push('/extensions/historical')">查看历史数据</el-button>
         </template>
       </el-result>
     </div>

@@ -3,7 +3,7 @@ import { ref, computed, onMounted, reactive } from 'vue'
 import * as api from '../api'
 import type { ParameterDefinition, BaselineConfig, BenchmarkIndicator } from '../types'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { Delete, Edit, Download, Upload, Document } from '@element-plus/icons-vue'
+import { Download, Upload, Document } from '@element-plus/icons-vue'
 import type { UploadFile } from 'element-plus'
 
 const activeTab = ref('parameters')

@@ -1,23 +1,22 @@
 <script setup lang="ts">
-import { ref, onMounted, computed, reactive } from 'vue'
+import { ref, onMounted, computed, reactive, watch } from 'vue'
 import VChart from 'vue-echarts'
 import { use } from 'echarts/core'
 import { CanvasRenderer } from 'echarts/renderers'
 import { GraphChart } from 'echarts/charts'
 import { TitleComponent, TooltipComponent, LegendComponent } from 'echarts/components'
 import * as api from '../api'
-import type { ModelEntry, ExpertRule, CausalGraph, CausalNode, VectorKBSource, VectorRetrieveChunk, ModelTestResult, WikiEntryMeta, WikiEntry, WikiStatsResponse, RawFileInfo, WikiGraphData } from '../types'
+import type { ExpertRule, CausalGraph, CausalNode, VectorKBSource, VectorRetrieveChunk, WikiEntryMeta, WikiEntry, WikiStatsResponse, RawFileInfo, WikiGraphData } from '../types'
 import { ElMessage } from 'element-plus'
 import { renderMarkdown } from '../utils/markdown'
 
 use([CanvasRenderer, GraphChart, TitleComponent, TooltipComponent, LegendComponent])
 
-const activeTab = ref('models')
+// 二级菜单区块：wiki（词条+图谱+规则）/ vector（向量知识库）/ causal（因果图）
+const props = defineProps<{ section?: string }>()
+
 const loading = ref(false)
 
-const models = ref<ModelEntry[]>([])
-const modelTotal = ref(0)
-const modelTestResults = ref<Record<string, ModelTestResult>>({})
 const modelTesting = ref<Record<string, boolean>>({})
 
 const knowledgeSubTab = ref('tech-kb')
@@ -71,19 +70,18 @@ const wikiGraphData = ref<WikiGraphData | null>(null)
 const wikiGraphLoading = ref(false)
 
 // --- Detail drawers ---
-const showMaintenanceDetail = ref(false)
-const currentMaintenance = ref<MaintenanceKnowledge | null>(null)
 const showRuleDetail = ref(false)
 const currentRule = ref<ExpertRule | null>(null)
 
 // --- Add forms ---
-const showModelDialog = ref(false)
-const modelForm = reactive({ name: '', url: '', method: 'POST', input_params_text: '', output_format: '' })
 
 const showRuleDialog = ref(false)
+const editingRuleId = ref<string | null>(null)
+const ruleSaving = ref(false)
 const ruleForm = reactive({
-  name: '', condition: '', conclusion: '', confidence: 0.85,
+  id: '', name: '', condition: '', conclusion: '', confidence: 0.85,
   severity: '中', related_params_text: '', recommended_actions: '',
+  symptom_tag: '', subsystem_tag: '', root_cause_tag: '', trigger_rule_id: '',
 })
 
 const showCausalNodeDialog = ref(false)
@@ -170,13 +168,6 @@ const nodeOptions = computed(() => {
 })
 
 // --- Data loaders ---
-async function loadModels() {
-  loading.value = true
-  try { const r = await api.getModels(); models.value = r.models; modelTotal.value = r.total }
-  catch (e: unknown) { ElMessage.error(e instanceof Error ? e.message : String(e)) }
-  finally { loading.value = false }
-}
-
 async function loadWikiEntries() {
   wikiLoading.value = true
   try {
@@ -219,22 +210,23 @@ async function loadVectorSources() {
   finally { loading.value = false }
 }
 
-async function handleTabChange(tab: string) {
-  if (tab === 'models' && models.value.length === 0) await loadModels()
-  else if (tab === 'knowledge') {
+// 按 section 加载数据（二级菜单切换时触发）
+async function loadSection(section?: string) {
+  if (section === 'wiki') {
     if (wikiEntries.value.length === 0) { await loadWikiEntries(); await loadWikiStats() }
     if (expertRules.value.length === 0) await loadExpertRules()
   }
-  else if (tab === 'causal' && !causalGraph.value) await loadCausalGraph()
-  else if (tab === 'vector' && vectorSources.value.length === 0) await loadVectorSources()
+  else if (section === 'causal' && !causalGraph.value) await loadCausalGraph()
+  else if (section === 'vector' && vectorSources.value.length === 0) await loadVectorSources()
 }
+
+watch(() => props.section, (s) => loadSection(s))
 
 function handleKnowledgeSubTabChange() {
   if (knowledgeSubTab.value === 'tech-kb' && wikiEntries.value.length === 0) { loadWikiEntries(); loadWikiStats() }
   else if (knowledgeSubTab.value === 'rules' && expertRules.value.length === 0) loadExpertRules()
 }
 
-function statusType(status: string) { return status === 'online' ? 'success' : 'danger' }
 function vectorStatusType(status: string) { return status === 'connected' ? 'success' : 'danger' }
 
 // --- Wiki actions ---
@@ -304,23 +296,6 @@ function viewRuleDetail(rule: ExpertRule) {
   showRuleDetail.value = true
 }
 
-// --- Model connectivity test ---
-async function handleTestModel(model: ModelEntry) {
-  modelTesting.value[model.id] = true
-  try {
-    const result = await api.testModelConnection(model.id)
-    modelTestResults.value[model.id] = result
-    model.status = result.success ? 'online' : 'offline'
-    if (result.last_check) model.last_check = result.last_check
-    if (result.success) ElMessage.success(`${model.name}: 联通成功 (${result.latency_ms}ms)`)
-    else ElMessage.warning(`${model.name}: ${result.error || result.message || '联通失败'}`)
-  } catch (e: unknown) {
-    ElMessage.error(e instanceof Error ? e.message : '测试请求失败')
-  } finally {
-    modelTesting.value[model.id] = false
-  }
-}
-
 // --- Vector KB test ---
 async function handleTestVector(source: VectorKBSource) {
   modelTesting.value[source.id] = true
@@ -337,31 +312,72 @@ async function handleTestVector(source: VectorKBSource) {
 }
 
 // --- Add handlers ---
-function handleAddModel() {
-  const newModel: ModelEntry = {
-    id: `M${String(models.value.length + 1).padStart(3, '0')}`,
-    name: modelForm.name, url: modelForm.url, method: modelForm.method,
-    input_params: modelForm.input_params_text.split(',').map(s => s.trim()).filter(Boolean),
-    output_format: modelForm.output_format, status: 'offline', last_check: '-',
-  }
-  models.value.push(newModel); modelTotal.value = models.value.length
-  showModelDialog.value = false
-  Object.assign(modelForm, { name: '', url: '', method: 'POST', input_params_text: '', output_format: '' })
-  ElMessage.success('模型接口已添加，可点击"联通测试"验证')
+function openRuleCreate() {
+  editingRuleId.value = null
+  Object.assign(ruleForm, {
+    id: '', name: '', condition: '', conclusion: '', confidence: 0.85,
+    severity: '中', related_params_text: '', recommended_actions: '',
+    symptom_tag: '', subsystem_tag: '', root_cause_tag: '', trigger_rule_id: '',
+  })
+  showRuleDialog.value = true
 }
 
-function handleAddRule() {
-  const newRule: ExpertRule = {
-    id: `R${String(expertRules.value.length + 1).padStart(3, '0')}`,
-    name: ruleForm.name, condition: ruleForm.condition, conclusion: ruleForm.conclusion, confidence: ruleForm.confidence,
-    severity: ruleForm.severity,
+function openRuleEdit(rule: ExpertRule) {
+  editingRuleId.value = rule.id
+  Object.assign(ruleForm, {
+    id: rule.id, name: rule.name, condition: rule.condition, conclusion: rule.conclusion,
+    confidence: rule.confidence, severity: rule.severity || '中',
+    related_params_text: (rule.related_params || []).join(', '),
+    recommended_actions: rule.recommended_actions || '',
+    symptom_tag: rule.symptom_tag || '',
+    subsystem_tag: rule.subsystem_tag || '',
+    root_cause_tag: rule.root_cause_tag || '',
+    trigger_rule_id: rule.trigger_rule_id || '',
+  })
+  showRuleDialog.value = true
+}
+
+async function handleSaveRule() {
+  if (!ruleForm.name || !ruleForm.condition || !ruleForm.conclusion) {
+    ElMessage.warning('请填写规则名称、触发条件和诊断结论')
+    return
+  }
+  const payload = {
+    id: ruleForm.id.trim(), name: ruleForm.name, condition: ruleForm.condition,
+    conclusion: ruleForm.conclusion, confidence: ruleForm.confidence, severity: ruleForm.severity,
     related_params: ruleForm.related_params_text.split(',').map(s => s.trim()).filter(Boolean),
     recommended_actions: ruleForm.recommended_actions,
+    symptom_tag: ruleForm.symptom_tag, subsystem_tag: ruleForm.subsystem_tag,
+    root_cause_tag: ruleForm.root_cause_tag, trigger_rule_id: ruleForm.trigger_rule_id,
   }
-  expertRules.value.push(newRule); expertRulesTotal.value = expertRules.value.length
-  showRuleDialog.value = false
-  Object.assign(ruleForm, { name: '', condition: '', conclusion: '', confidence: 0.85, severity: '中', related_params_text: '', recommended_actions: '' })
-  ElMessage.success('专家规则已添加')
+  ruleSaving.value = true
+  try {
+    if (editingRuleId.value) {
+      await api.updateExpertRule(editingRuleId.value, payload)
+      ElMessage.success('规则已更新')
+    } else {
+      await api.createExpertRule(payload)
+      ElMessage.success('规则已添加')
+    }
+    showRuleDialog.value = false
+    await loadExpertRules()
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '保存失败')
+  } finally {
+    ruleSaving.value = false
+  }
+}
+
+async function handleDeleteRule(rule: ExpertRule) {
+  const { ElMessageBox } = await import('element-plus')
+  await ElMessageBox.confirm(`确认删除规则「${rule.name}」？`, '删除确认', { type: 'warning' })
+  try {
+    await api.deleteExpertRule(rule.id)
+    ElMessage.success('已删除')
+    await loadExpertRules()
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '删除失败')
+  }
 }
 
 function handleAddCausalNode() {
@@ -537,10 +553,6 @@ async function loadWikiGraph() {
 const wikiGraphOption = computed(() => {
   if (!wikiGraphData.value || wikiGraphData.value.nodes.length === 0) return {}
   const { nodes, edges } = wikiGraphData.value
-  const typeLabels: Record<string, string> = {
-    content_summary: '内容摘要', entity: '实体词条', concept: '概念词条',
-    comparative: '对比分析', overview: '总览综述',
-  }
   const categories = [
     { name: '内容摘要', itemStyle: { color: '#409eff' } },
     { name: '实体词条', itemStyle: { color: '#67c23a' } },
@@ -580,62 +592,15 @@ const wikiGraphOption = computed(() => {
   }
 })
 
-onMounted(async () => { await loadModels() })
+onMounted(async () => { await loadSection(props.section) })
 </script>
 
 <template>
   <div class="page-knowledge">
     <el-card shadow="never" class="knowledge-card">
-      <el-tabs v-model="activeTab" @tab-change="handleTabChange">
 
-        <!-- Tab 1: Models -->
-        <el-tab-pane label="小模型接口" name="models">
-          <div class="tab-header">
-            <span class="total-label">共 {{ modelTotal }} 个模型</span>
-            <div>
-              <el-button type="primary" size="small" @click="showModelDialog = true">添加模型</el-button>
-              <el-button size="small" @click="loadModels">刷新</el-button>
-            </div>
-          </div>
-          <el-table v-loading="loading" :data="models" stripe size="small">
-            <el-table-column prop="id" label="模型ID" width="100" />
-            <el-table-column prop="name" label="模型名称" min-width="140" />
-            <el-table-column label="状态" width="80" align="center">
-              <template #default="{ row }">
-                <el-tag :type="statusType(row.status)" size="small">{{ row.status === 'online' ? '在线' : '离线' }}</el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column prop="url" label="接口地址" width="220" show-overflow-tooltip />
-            <el-table-column prop="method" label="方法" width="70" align="center" />
-            <el-table-column label="输入参数" min-width="160">
-              <template #default="{ row }">
-                <el-tag v-for="p in (row.input_params as string[]).slice(0, 3)" :key="p" size="small" type="info" style="margin:0 2px 2px 0;">{{ p }}</el-tag>
-              </template>
-            </el-table-column>
-            <el-table-column prop="last_check" label="最后检查" width="160" />
-            <el-table-column label="联通测试" width="160" align="center">
-              <template #default="{ row }">
-                <div class="test-cell">
-                  <el-button size="small" :loading="modelTesting[row.id]" @click="handleTestModel(row)">
-                    {{ modelTestResults[row.id]?.success ? '重测' : '测试' }}
-                  </el-button>
-                  <template v-if="modelTestResults[row.id]">
-                    <el-tag v-if="modelTestResults[row.id].success" type="success" size="small">
-                      {{ modelTestResults[row.id].latency_ms }}ms
-                    </el-tag>
-                    <el-tooltip v-else :content="modelTestResults[row.id].error || ''" placement="top">
-                      <el-tag type="danger" size="small">失败</el-tag>
-                    </el-tooltip>
-                  </template>
-                </div>
-              </template>
-            </el-table-column>
-          </el-table>
-        </el-tab-pane>
-
-        <!-- Tab 2: Knowledge -->
-        <el-tab-pane label="知识库" name="knowledge">
-          <el-tabs v-model="knowledgeSubTab" @tab-change="handleKnowledgeSubTabChange">
+      <!-- 区块 1：wiki 知识库（词条 / 图谱 / 专家规则） -->
+      <el-tabs v-if="section !== 'vector' && section !== 'causal'" v-model="knowledgeSubTab" @tab-change="handleKnowledgeSubTabChange">
 
             <!-- Sub-tab: 技术知识库 -->
             <el-tab-pane label="技术知识库" name="tech-kb">
@@ -724,7 +689,7 @@ onMounted(async () => { await loadModels() })
               <div class="tab-header">
                 <span class="total-label">共 {{ expertRulesTotal }} 条规则</span>
                 <div>
-                  <el-button type="primary" size="small" @click="showRuleDialog = true">添加规则</el-button>
+                  <el-button type="primary" size="small" @click="openRuleCreate">添加规则</el-button>
                   <el-button size="small" @click="loadExpertRules">刷新</el-button>
                 </div>
               </div>
@@ -752,18 +717,19 @@ onMounted(async () => { await loadModels() })
                     <span :style="{ color: row.confidence >= 0.85 ? '#67c23a' : '#e6a23c', fontWeight: 600 }">{{ (row.confidence * 100).toFixed(0) }}%</span>
                   </template>
                 </el-table-column>
-                <el-table-column label="操作" width="60" align="center">
+                <el-table-column label="操作" width="130" align="center">
                   <template #default="{ row }">
                     <el-button type="primary" link size="small" @click.stop="viewRuleDetail(row)">详情</el-button>
+                    <el-button type="warning" link size="small" @click.stop="openRuleEdit(row)">编辑</el-button>
+                    <el-button type="danger" link size="small" @click.stop="handleDeleteRule(row)">删除</el-button>
                   </template>
                 </el-table-column>
               </el-table>
             </el-tab-pane>
           </el-tabs>
-        </el-tab-pane>
 
-        <!-- Tab 3: Vector KB Sources -->
-        <el-tab-pane label="向量知识库" name="vector">
+      <!-- 区块 2：向量知识库 -->
+      <template v-else-if="section === 'vector'">
           <div class="tab-header">
             <span class="total-label">已接入 {{ vectorTotal }} 个向量知识库</span>
             <div>
@@ -855,10 +821,10 @@ onMounted(async () => { await loadModels() })
               </el-input>
             </div>
           </div>
-        </el-tab-pane>
+      </template>
 
-        <!-- Tab 4: Causal Graph -->
-        <el-tab-pane label="因果图" name="causal">
+      <!-- 区块 3：因果图 -->
+      <template v-else>
           <div class="tab-header">
             <span class="total-label">{{ causalGraph ? `${causalGraph.nodes.length} 节点, ${causalGraph.edges.length} 边` : '' }}</span>
             <div>
@@ -869,8 +835,7 @@ onMounted(async () => { await loadModels() })
           </div>
           <VChart v-if="causalGraph" :option="graphOption" style="height:500px;width:100%;" autoresize />
           <el-empty v-else description="请先加载因果图" />
-        </el-tab-pane>
-      </el-tabs>
+      </template>
     </el-card>
 
     <!-- ============================================ -->
@@ -973,6 +938,17 @@ onMounted(async () => { await loadModels() })
         <div class="detail-header">
           <el-tag :type="severityType(currentRule.severity)" size="default">{{ currentRule.severity || '中' }}风险</el-tag>
           <span class="detail-meta">置信度 {{ (currentRule.confidence * 100).toFixed(0) }}%</span>
+          <el-button size="small" type="primary" link style="margin-left:auto" @click="showRuleDetail = false; openRuleEdit(currentRule)">编辑</el-button>
+        </div>
+
+        <div v-if="currentRule.symptom_tag || currentRule.subsystem_tag || currentRule.root_cause_tag || currentRule.trigger_rule_id" class="detail-section">
+          <div class="section-title">因果标签</div>
+          <div class="section-content">
+            <el-tag v-if="currentRule.symptom_tag" size="small" color="#e6a23c" style="color:#fff;border:none;margin:0 4px 4px 0;" effect="dark">症状: {{ currentRule.symptom_tag }}</el-tag>
+            <el-tag v-if="currentRule.subsystem_tag" size="small" color="#409eff" style="color:#fff;border:none;margin:0 4px 4px 0;" effect="dark">子系统: {{ currentRule.subsystem_tag }}</el-tag>
+            <el-tag v-if="currentRule.root_cause_tag" size="small" color="#f56c6c" style="color:#fff;border:none;margin:0 4px 4px 0;" effect="dark">根因: {{ currentRule.root_cause_tag }}</el-tag>
+            <el-tag v-if="currentRule.trigger_rule_id" size="small" color="#9b59b6" style="color:#fff;border:none;" effect="dark">触发: {{ currentRule.trigger_rule_id }}</el-tag>
+          </div>
         </div>
 
         <div class="detail-section">
@@ -1003,24 +979,20 @@ onMounted(async () => { await loadModels() })
     <!-- Add Dialogs -->
     <!-- ============================================ -->
 
-    <!-- Add Model Dialog -->
-    <el-dialog v-model="showModelDialog" title="添加小模型接口" width="520px">
-      <el-form :model="modelForm" label-width="90px">
-        <el-form-item label="模型名称"><el-input v-model="modelForm.name" placeholder="如 预警诊断模型" /></el-form-item>
-        <el-form-item label="接口地址"><el-input v-model="modelForm.url" placeholder="如 http://192.168.1.100:8001/api/warning" /></el-form-item>
-        <el-form-item label="请求方法"><el-select v-model="modelForm.method"><el-option label="POST" value="POST" /><el-option label="GET" value="GET" /></el-select></el-form-item>
-        <el-form-item label="输入参数"><el-input v-model="modelForm.input_params_text" placeholder="逗号分隔，如 unit_id, parameters" /></el-form-item>
-        <el-form-item label="输出格式"><el-input v-model="modelForm.output_format" placeholder="如 warning_list" /></el-form-item>
-      </el-form>
-      <template #footer><el-button @click="showModelDialog = false">取消</el-button><el-button type="primary" @click="handleAddModel">确定</el-button></template>
-    </el-dialog>
-
-    <!-- Add Expert Rule Dialog -->
-    <el-dialog v-model="showRuleDialog" title="添加专家规则" width="620px" top="5vh">
+    <!-- Add/Edit Expert Rule Dialog -->
+    <el-dialog v-model="showRuleDialog" :title="editingRuleId ? '编辑专家规则' : '添加专家规则'" width="620px" top="5vh">
       <el-form :model="ruleForm" label-width="100px" class="add-form">
         <el-form-item label="规则名称" required><el-input v-model="ruleForm.name" placeholder="如 排气温度超限预警规则" /></el-form-item>
         <el-row :gutter="16">
-          <el-col :span="8">
+          <el-col :span="12">
+            <el-form-item label="规则 ID">
+              <el-input v-model="ruleForm.id" placeholder="留空自动生成（如 R016）" />
+              <div class="field-hint">
+                {{ editingRuleId ? '修改 ID 需保证唯一，引用处（LLM 分析标注）将随之变化' : '留空自动按现有编号递增' }}
+              </div>
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
             <el-form-item label="严重度">
               <el-select v-model="ruleForm.severity">
                 <el-option label="高" value="高" />
@@ -1029,13 +1001,15 @@ onMounted(async () => { await loadModels() })
               </el-select>
             </el-form-item>
           </el-col>
-          <el-col :span="8">
-            <el-form-item label="置信度"><el-input-number v-model="ruleForm.confidence" :min="0" :max="1" :step="0.05" :precision="2" /></el-form-item>
-          </el-col>
-          <el-col :span="8">
-            <el-form-item label="关联参数"><el-input v-model="ruleForm.related_params_text" placeholder="逗号分隔" /></el-form-item>
-          </el-col>
         </el-row>
+        <el-form-item label="置信度">
+          <div class="confidence-row">
+            <el-slider v-model="ruleForm.confidence" :min="0" :max="1" :step="0.05" style="flex:1" />
+            <el-input-number v-model="ruleForm.confidence" :min="0" :max="1" :step="0.05" :precision="2"
+              size="small" style="width: 120px; margin-left: 12px" controls-position="right" />
+          </div>
+        </el-form-item>
+        <el-form-item label="关联参数"><el-input v-model="ruleForm.related_params_text" placeholder="逗号分隔，如 透平出口温度_T4, 天然气瞬时流量" /></el-form-item>
         <el-form-item label="触发条件" required>
           <el-input v-model="ruleForm.condition" type="textarea" :rows="2" placeholder="如 透平出口温度 T4 > 580°C 且持续 3 个采样周期" />
         </el-form-item>
@@ -1045,8 +1019,36 @@ onMounted(async () => { await loadModels() })
         <el-form-item label="建议措施">
           <el-input v-model="ruleForm.recommended_actions" type="textarea" :rows="4" placeholder="按步骤列出建议的处置措施" />
         </el-form-item>
+        <el-divider content-position="left">因果标签（供根因诊断与因果图关联）</el-divider>
+        <el-row :gutter="16">
+          <el-col :span="12">
+            <el-form-item label="症状标签">
+              <el-input v-model="ruleForm.symptom_tag" placeholder="如 热耗率偏高" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="子系统标签">
+              <el-input v-model="ruleForm.subsystem_tag" placeholder="如 压气机效率下降" />
+            </el-form-item>
+          </el-col>
+        </el-row>
+        <el-row :gutter="16">
+          <el-col :span="12">
+            <el-form-item label="根因标签">
+              <el-input v-model="ruleForm.root_cause_tag" placeholder="如 叶片积垢" />
+            </el-form-item>
+          </el-col>
+          <el-col :span="12">
+            <el-form-item label="触发规则">
+              <el-input v-model="ruleForm.trigger_rule_id" placeholder="因果图节点 id，如 tr1" />
+            </el-form-item>
+          </el-col>
+        </el-row>
       </el-form>
-      <template #footer><el-button @click="showRuleDialog = false">取消</el-button><el-button type="primary" @click="handleAddRule">确定</el-button></template>
+      <template #footer>
+        <el-button @click="showRuleDialog = false">取消</el-button>
+        <el-button type="primary" :loading="ruleSaving" @click="handleSaveRule">确定</el-button>
+      </template>
     </el-dialog>
 
     <!-- Add Vector KB Dialog -->
@@ -1163,6 +1165,8 @@ onMounted(async () => { await loadModels() })
 .page-knowledge { padding-bottom: 24px; }
 .knowledge-card { border-radius: 8px; }
 .tab-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }
+.field-hint { font-size: 11px; color: #c0c4cc; line-height: 1.4; margin-top: 2px; }
+.confidence-row { display: flex; align-items: center; width: 100%; }
 .total-label { font-size: 13px; color: #909399; }
 .test-cell { display: flex; align-items: center; gap: 6px; justify-content: center; }
 .field-hint { font-size: 11px; color: #c0c4cc; margin-top: 4px; }

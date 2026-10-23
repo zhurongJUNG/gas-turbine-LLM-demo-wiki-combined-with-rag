@@ -7,6 +7,7 @@ from src.tools import registry as tool_registry
 class AnalysisAgent(BaseAgent):
     name = "analysis_agent"
     description = "能效/耗差/对标/预警/趋势分析 Agent"
+    llm_scenario = "analysis"
     system_prompt = """你是能效与运行状态分析智能体。
 
 触发条件：用户提到效率、耗差、对标、预警、当前状态或趋势等具体分析问题。

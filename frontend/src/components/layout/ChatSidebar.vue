@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ref, nextTick, watch, onMounted, computed } from 'vue'
 import { chatStore, skillStore, sendChatMessage, loadSkills, createSession, switchSession, deleteSession, loadSessions } from '../../stores'
+import { exportChatDocx } from '../../api'
+import { ElMessage } from 'element-plus'
 import type { DebugLogEntry, SkillDefinition } from '../../types'
 import { renderMarkdown } from '../../utils/markdown'
 
@@ -83,6 +85,67 @@ async function handleNewSession() {
   await createSession()
 }
 
+// ---- 对话导出（Markdown / Word）----
+const exporting = ref(false)
+
+function currentSessionTitle(): string {
+  const s = chatStore.sessions.find(x => x.id === chatStore.currentSessionId)
+  return s?.title || '智能助手对话'
+}
+
+function downloadBlob(blob: Blob, filename: string) {
+  const url = URL.createObjectURL(blob)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = filename
+  a.click()
+  URL.revokeObjectURL(url)
+}
+
+function buildMarkdown(): string {
+  const lines: string[] = [
+    `# ${currentSessionTitle()}`,
+    '',
+    `> 导出时间：${new Date().toLocaleString('zh-CN')}　·　共 ${chatStore.messages.length} 条消息`,
+    '',
+  ]
+  for (const m of chatStore.messages) {
+    lines.push(`## ${m.role === 'user' ? '我' : '智能助手'}`, '', m.content, '')
+    if (m.citations && m.citations.length > 0) {
+      lines.push('**数据来源：**')
+      for (const c of m.citations) lines.push(`- ${c.label}：${c.summary}`)
+      lines.push('')
+    }
+  }
+  return lines.join('\n')
+}
+
+async function handleExport(cmd: string) {
+  if (chatStore.messages.length === 0 || exporting.value) return
+  const title = currentSessionTitle().replace(/[\\/:*?"<>|]/g, '_')
+  if (cmd === 'md') {
+    downloadBlob(new Blob([buildMarkdown()], { type: 'text/markdown;charset=utf-8' }), `${title}.md`)
+    ElMessage.success('已导出 Markdown 文档')
+    return
+  }
+  exporting.value = true
+  try {
+    await exportChatDocx(
+      chatStore.messages.map(m => ({
+        role: m.role,
+        content: m.content,
+        citations: m.citations?.map(c => ({ label: c.label, summary: c.summary })),
+      })),
+      currentSessionTitle(),
+    )
+    ElMessage.success('已导出 Word 文档')
+  } catch (e: unknown) {
+    ElMessage.error('导出失败：' + (e instanceof Error ? e.message : String(e)))
+  } finally {
+    exporting.value = false
+  }
+}
+
 async function handleSwitchSession(id: string) {
   showHistory.value = false
   await switchSession(id)
@@ -106,7 +169,7 @@ function handleKeydown(e: KeyboardEvent) {
   if (showMentionPopup.value) {
     if (e.key === 'ArrowDown') { e.preventDefault(); selectedMentionIndex.value = Math.min(selectedMentionIndex.value + 1, filteredSkills.value.length - 1); return }
     if (e.key === 'ArrowUp') { e.preventDefault(); selectedMentionIndex.value = Math.max(selectedMentionIndex.value - 1, 0); return }
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (filteredSkills.value.length > 0) selectSkill(filteredSkills.value[selectedMentionIndex.value]); return }
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); if (filteredSkills.value.length > 0) selectSkill(filteredSkills.value[selectedMentionIndex.value] as SkillDefinition); return }
     if (e.key === 'Escape') { e.preventDefault(); showMentionPopup.value = false; return }
   }
   if (e.key === 'Enter' && !e.shiftKey) {
@@ -234,6 +297,17 @@ watch(
         <el-button size="small" @click="handleNewSession" :disabled="chatStore.loading">
           + 新会话
         </el-button>
+        <el-dropdown @command="handleExport">
+          <el-button size="small" :disabled="chatStore.messages.length === 0 || exporting">
+            导出<el-icon style="margin-left: 4px;"><ArrowDown /></el-icon>
+          </el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="md">导出 Markdown (.md)</el-dropdown-item>
+              <el-dropdown-item command="docx" :disabled="exporting">导出 Word (.docx)</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
         <el-popover
           placement="bottom-end"
           :width="280"
@@ -309,7 +383,7 @@ watch(
                   <span class="debug-step-name">{{ stepLabel(entry.step) }}</span>
                   <span class="debug-status-dot" :style="{ backgroundColor: statusColor(entry.status) }"></span>
                 </div>
-                <div class="debug-info">{{ formatLogDetail(entry) }}</div>
+                <div class="debug-info">{{ formatLogDetail(entry as DebugLogEntry) }}</div>
               </div>
             </div>
           </div>
@@ -327,7 +401,7 @@ watch(
             v-for="(skill, idx) in filteredSkills.slice(0, 6)"
             :key="skill.name"
             :class="['mention-item', idx === selectedMentionIndex ? 'mention-active' : '']"
-            @click="selectSkill(skill)"
+            @click="selectSkill(skill as SkillDefinition)"
             @mouseenter="selectedMentionIndex = idx"
           >
             <span class="mention-icon">{{ skillTypeIcon(skill.skill_type) }}</span>
@@ -364,8 +438,8 @@ watch(
 </template>
 
 <script lang="ts">
-import { ChatDotRound, Loading, Promotion } from '@element-plus/icons-vue'
-export default { components: { ChatDotRound, Loading, Promotion } }
+import { ArrowDown, ChatDotRound, Loading, Promotion } from '@element-plus/icons-vue'
+export default { components: { ArrowDown, ChatDotRound, Loading, Promotion } }
 </script>
 
 <style scoped>

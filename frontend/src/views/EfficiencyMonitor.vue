@@ -110,17 +110,6 @@ const indicatorGroups: Record<string, IndicatorGroup> = {
   },
 }
 
-// Map indicator to component position
-const componentMapping: Record<string, string> = {
-  '发电气耗': 'generator',
-  '压气机效率': 'compressor',
-  '燃烧效率': 'combustion',
-  '透平效率': 'turbine',
-  '热耗率': 'overall',
-  '发电效率': 'overall',
-  '联合循环效率': 'combined',
-}
-
 const scada = computed(() => analysisStore.efficiency?.scada ?? {})
 const indicators = computed(() => analysisStore.efficiency?.indicators ?? {})
 
@@ -169,7 +158,7 @@ function deviationColor(ind: EfficiencyIndicator | null): string {
 function deviationText(ind: EfficiencyIndicator | null): string {
   if (!ind) return '-'
   const dev = ((ind.value - ind.design) / ind.design * 100).toFixed(1)
-  return `${dev > 0 ? '+' : ''}${dev}%`
+  return `${Number(dev) > 0 ? '+' : ''}${dev}%`
 }
 
 // --- Trend chart ---

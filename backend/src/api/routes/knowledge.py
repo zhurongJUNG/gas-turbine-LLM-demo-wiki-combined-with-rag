@@ -6,6 +6,7 @@ import shutil
 from datetime import datetime
 from fastapi import APIRouter, UploadFile, File, Form, Request, Query
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel
 from typing import Optional
 
 from src.data.expert_rules_data import EXPERT_RULES, CAUSAL_GRAPH
@@ -248,8 +249,149 @@ async def add_maintenance_knowledge(
 
 @router.get("/knowledge/rules")
 async def get_expert_rules():
-    """获取专家规则条目。"""
-    return {"rules": KNOWLEDGE_BASE["expert_rules"], "total": len(KNOWLEDGE_BASE["expert_rules"])}
+    """获取专家规则条目（JSON 持久化，首次从内置规则迁移）。"""
+    return {"rules": _expert_rule_store().list_all(), "total": len(_expert_rule_store().list_all())}
+
+
+# ---------------- 专家规则持久化存储（data/expert_rules.json） ----------------
+
+class _ExpertRuleStore:
+    """专家规则 JSON 存储：首次启动从内置 EXPERT_RULES 迁移，之后全部读写存储文件。"""
+
+    def __init__(self):
+        import json
+        self._json = json
+        self.path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "data", "expert_rules.json"))
+        os.makedirs(os.path.dirname(self.path), exist_ok=True)
+        if not os.path.exists(self.path):
+            with open(self.path, "w", encoding="utf-8") as f:
+                self._json.dump(EXPERT_RULES, f, ensure_ascii=False, indent=2)
+
+    def _load(self) -> list:
+        try:
+            with open(self.path, "r", encoding="utf-8") as f:
+                return self._json.load(f)
+        except Exception:
+            return list(EXPERT_RULES)
+
+    def _save(self, rules: list):
+        tmp = self.path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            self._json.dump(rules, f, ensure_ascii=False, indent=2)
+        os.replace(tmp, self.path)
+
+    def list_all(self) -> list:
+        return self._load()
+
+    def next_id(self) -> str:
+        """自增 ID：现有最大数字编号 + 1（R015 → R016）。"""
+        rules = self._load()
+        nums = [int(r["id"][1:]) for r in rules
+                if isinstance(r.get("id"), str) and r["id"][1:].isdigit()]
+        return f"R{(max(nums) + 1) if nums else 1:03d}"
+
+    def create(self, payload: dict) -> dict:
+        rules = self._load()
+        new_id = (payload.get("id") or "").strip() or self.next_id()
+        entry = {"id": new_id, **{k: v for k, v in payload.items() if k != "id"},
+                 "confidence": float(payload.get("confidence", 0.8)),
+                 "related_params": payload.get("related_params") or []}
+        rules.append(entry)
+        self._save(rules)
+        return entry
+
+    def rename(self, old_id: str, new_id: str) -> bool:
+        rules = self._load()
+        for i, r in enumerate(rules):
+            if r["id"] == old_id:
+                rules[i] = {**r, "id": new_id}
+                self._save(rules)
+                return True
+        return False
+
+    def update(self, rule_id: str, payload: dict) -> dict | None:
+        rules = self._load()
+        for i, r in enumerate(rules):
+            if r["id"] == rule_id:
+                merged = {**r, **{k: v for k, v in payload.items() if k != "id"}}
+                rules[i] = merged
+                self._save(rules)
+                return merged
+        return None
+
+    def delete(self, rule_id: str) -> bool:
+        rules = self._load()
+        before = len(rules)
+        rules = [r for r in rules if r["id"] != rule_id]
+        if len(rules) == before:
+            return False
+        self._save(rules)
+        return True
+
+
+_rule_store: _ExpertRuleStore | None = None
+
+
+def _expert_rule_store() -> _ExpertRuleStore:
+    global _rule_store
+    if _rule_store is None:
+        _rule_store = _ExpertRuleStore()
+    return _rule_store
+
+
+class ExpertRulePayload(BaseModel):
+    id: str = ""              # 留空自动生成（R+自增）；填写则校验唯一
+    name: str = ""
+    condition: str = ""
+    conclusion: str = ""
+    confidence: float = 0.8
+    severity: str = "中"
+    related_params: list = []
+    recommended_actions: str = ""
+    symptom_tag: str = ""
+    subsystem_tag: str = ""
+    root_cause_tag: str = ""
+    trigger_rule_id: str = ""
+
+
+@router.post("/knowledge/rules")
+async def create_expert_rule(payload: ExpertRulePayload):
+    """新增专家规则（持久化）。ID 留空自动生成（现有最大编号+1），填写则校验唯一。"""
+    from fastapi import HTTPException
+    rules = _expert_rule_store().list_all()
+    new_id = (payload.id or "").strip() or _expert_rule_store().next_id()
+    if any(r["id"] == new_id for r in rules):
+        raise HTTPException(409, f"规则 ID 「{new_id}」已存在")
+    data = payload.model_dump()
+    data["id"] = new_id
+    return _expert_rule_store().create(data)
+
+
+@router.put("/knowledge/rules/{rule_id}")
+async def update_expert_rule(rule_id: str, payload: ExpertRulePayload):
+    """修改专家规则（含 ID、因果标签）。"""
+    from fastapi import HTTPException
+    store = _expert_rule_store()
+    new_id = (payload.id or "").strip() or rule_id
+    if new_id != rule_id:
+        # 改 ID：校验新 ID 不与其他规则冲突，且新 ID 不存在才允许
+        if any(r["id"] == new_id for r in store.list_all()):
+            raise HTTPException(409, f"规则 ID 「{new_id}」已被占用")
+        if not store.rename(rule_id, new_id):
+            raise HTTPException(404, "原规则不存在")
+    updated = store.update(new_id, payload.model_dump())
+    if updated is None:
+        raise HTTPException(404, "规则不存在")
+    return updated
+
+
+@router.delete("/knowledge/rules/{rule_id}")
+async def delete_expert_rule(rule_id: str):
+    """删除专家规则。"""
+    if not _expert_rule_store().delete(rule_id):
+        from fastapi import HTTPException
+        raise HTTPException(404, "规则不存在")
+    return {"success": True}
 
 
 @router.get("/knowledge/vector-sources")
@@ -446,19 +588,10 @@ async def vector_qa(source_id: str, body: dict):
     user_message = f"检索到的知识库片段：\n\n{context}\n\n---\n\n用户问题：{query}"
 
     try:
-        from src.config import get_settings
-        from langchain_openai import ChatOpenAI
+        from src.services.llm_factory import create_chat_model
         from langchain_core.messages import SystemMessage, HumanMessage
 
-        settings = get_settings()
-        llm = ChatOpenAI(
-            base_url=settings.active_llm_base_url,
-            api_key=settings.active_llm_api_key,
-            model=settings.active_llm_model_name,
-            temperature=0.3,
-            timeout=120,
-            max_retries=1,
-        )
+        llm = create_chat_model("wiki", timeout=120)
         response = await llm.ainvoke([
             SystemMessage(content=system_prompt),
             HumanMessage(content=user_message),

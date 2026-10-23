@@ -6,7 +6,7 @@ import { CanvasRenderer } from 'echarts/renderers'
 import { GraphChart, TreeChart } from 'echarts/charts'
 import { TitleComponent, TooltipComponent, LegendComponent } from 'echarts/components'
 import * as api from '../api'
-import type { CausalGraph, CausalNode, RootCauseAnalysisResult, DiagnosisChain, TriggeredRule } from '../types'
+import type { CausalGraph, CausalNode, RootCauseAnalysisResult, DiagnosisChain } from '../types'
 import { ElMessage } from 'element-plus'
 
 use([CanvasRenderer, GraphChart, TreeChart, TitleComponent, TooltipComponent, LegendComponent])

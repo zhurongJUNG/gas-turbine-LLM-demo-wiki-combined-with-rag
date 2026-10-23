@@ -2,6 +2,11 @@
 import { ref, onMounted, computed } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import VChart from 'vue-echarts'
+import { use } from 'echarts/core'
+import { CanvasRenderer } from 'echarts/renderers'
+import { BarChart } from 'echarts/charts'
+import { TooltipComponent, LegendComponent, GridComponent } from 'echarts/components'
 import { fetchRealtimeData, realtimeStore } from '../stores'
 import { runEfficiency, runLoss, runBenchmark, analysisStore } from '../stores'
 import { fetchWarnings, warningStore } from '../stores'
@@ -11,11 +16,11 @@ import {
   TrendCharts,
   DataAnalysis,
   SetUp,
-  WarningFilled,
-  Document,
 } from '@element-plus/icons-vue'
 import GasTurbineCanvas from '../components/meta2d/GasTurbineCanvas.vue'
 import ComponentDetailDrawer from '../components/meta2d/ComponentDetailDrawer.vue'
+
+use([CanvasRenderer, BarChart, TooltipComponent, LegendComponent, GridComponent])
 
 const router = useRouter()
 
@@ -74,7 +79,7 @@ async function handleRunEfficiency() {
   efficiencyLoading.value = false
   if (analysisStore.efficiency) {
     ElMessage.success('能效分析完成')
-    router.push('/efficiency')
+    router.push('/monitor/global')
   } else if (analysisStore.error) {
     ElMessage.error(analysisStore.error)
   }
@@ -86,11 +91,15 @@ async function handleRunLoss() {
   lossLoading.value = false
   if (analysisStore.loss) {
     ElMessage.success('耗差分析完成')
-    router.push('/loss')
+    router.push('/energy/realtime')
   } else if (analysisStore.error) {
     ElMessage.error(analysisStore.error)
   }
 }
+
+// ── 对标分析：原「运营优化」页能力并入首页，结果弹窗展示 ──
+
+const benchmarkVisible = ref(false)
 
 async function handleRunBenchmark() {
   benchmarkLoading.value = true
@@ -98,11 +107,28 @@ async function handleRunBenchmark() {
   benchmarkLoading.value = false
   if (analysisStore.benchmark) {
     ElMessage.success('对标分析完成')
-    router.push('/optimization')
+    benchmarkVisible.value = true
   } else if (analysisStore.error) {
     ElMessage.error(analysisStore.error)
   }
 }
+
+const benchmarkBarOption = computed(() => {
+  const benchmark = analysisStore.benchmark
+  if (!benchmark) return {}
+  const gaps = [...benchmark.gaps]
+  return {
+    tooltip: { trigger: 'axis', axisPointer: { type: 'shadow' } },
+    legend: { data: ['本机组', '同类均值'], top: 0 },
+    grid: { left: 120, right: 30, top: 40, bottom: 30 },
+    xAxis: { type: 'value' },
+    yAxis: { type: 'category', data: gaps.map(g => g.indicator), axisLabel: { fontSize: 11 } },
+    series: [
+      { name: '本机组', type: 'bar', data: gaps.map(g => g.this_unit), itemStyle: { color: '#409eff' }, barMaxWidth: 18 },
+      { name: '同类均值', type: 'bar', data: gaps.map(g => g.peer_avg), itemStyle: { color: '#909399' }, barMaxWidth: 18 },
+    ],
+  }
+})
 
 // Recent warnings
 const recentWarnings = computed(() => warningStore.list.slice(0, 5))
@@ -240,7 +266,7 @@ onMounted(async () => {
               <template #header>
                 <div class="card-header-row">
                   <span style="font-weight: 600">最近预警</span>
-                  <el-button link type="primary" @click="router.push('/warning')">查看全部</el-button>
+                  <el-button link type="primary" @click="router.push('/diagnosis/warning')">查看全部</el-button>
                 </div>
               </template>
               <div v-if="recentWarnings.length === 0" class="empty-tip">暂无预警</div>
@@ -268,6 +294,45 @@ onMounted(async () => {
         </el-row>
       </el-col>
     </el-row>
+
+    <!-- 对标分析结果弹窗（原运营优化页能力并入） -->
+    <el-dialog v-model="benchmarkVisible" title="对标分析结果" width="860px" top="6vh">
+      <template v-if="analysisStore.benchmark">
+        <div class="benchmark-meta">
+          对标组: {{ analysisStore.benchmark.peer_group }} |
+          周期: {{ analysisStore.benchmark.period }}
+        </div>
+        <VChart :option="benchmarkBarOption" style="height:340px;width:100%;" autoresize />
+        <el-row :gutter="16" style="margin-top: 16px">
+          <el-col :span="12">
+            <h4 class="benchmark-sub">领先指标</h4>
+            <el-table :data="analysisStore.benchmark.strengths" size="small" stripe border max-height="220">
+              <el-table-column prop="indicator" label="指标" min-width="140" />
+              <el-table-column prop="this_unit" label="本机组" width="90" align="center" />
+              <el-table-column prop="peer_avg" label="同类均值" width="90" align="center" />
+              <el-table-column prop="gap" label="差距" width="90" align="center">
+                <template #default="{ row }">
+                  <span style="color:#67c23a">{{ row.gap }}</span>
+                </template>
+              </el-table-column>
+            </el-table>
+          </el-col>
+          <el-col :span="12">
+            <h4 class="benchmark-sub">落后指标</h4>
+            <el-table :data="analysisStore.benchmark.weaknesses" size="small" stripe border max-height="220">
+              <el-table-column prop="indicator" label="指标" min-width="140" />
+              <el-table-column prop="this_unit" label="本机组" width="90" align="center" />
+              <el-table-column prop="peer_avg" label="同类均值" width="90" align="center" />
+              <el-table-column prop="gap" label="差距" width="90" align="center">
+                <template #default="{ row }">
+                  <span style="color:#f56c6c">{{ row.gap }}</span>
+                </template>
+              </el-table-column>
+            </el-table>
+          </el-col>
+        </el-row>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -277,6 +342,18 @@ onMounted(async () => {
   flex-direction: column;
   gap: 16px;
   height: 100%;
+}
+
+.benchmark-meta {
+  font-size: 13px;
+  color: #606266;
+  margin-bottom: 10px;
+}
+
+.benchmark-sub {
+  font-size: 14px;
+  color: #303133;
+  margin: 0 0 8px;
 }
 
 .metrics-row {
