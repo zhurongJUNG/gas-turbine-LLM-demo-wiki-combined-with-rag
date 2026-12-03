@@ -10,6 +10,7 @@ services:
     volumes:
       - ../backend/data:/app/data
       - ../backend/knowledge:/app/knowledge
+      - ../backend/skills:/app/skills
       - ../backend/.env:/app/.env
     environment:
       - PYTHONPATH=/app
