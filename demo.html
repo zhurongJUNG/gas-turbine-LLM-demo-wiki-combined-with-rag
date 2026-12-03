@@ -1,0 +1,2235 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate">
+<title>燃气轮机智能运维系统 · Demo</title>
+<script>
+/* 全局错误捕获：任何脚本解析/运行错误都会显示在页面底部横幅 */
+window.__err=[];
+window.addEventListener('error',function(e){
+  var m=(e&&e.message?e.message:'未知错误')+((e&&e.lineno)?('  @demo.html:'+e.lineno+':'+(e.colno||0)):'');
+  window.__err.push(m);
+  try{
+    var b=document.getElementById('errBanner');
+    if(b){ b.style.display='block'; b.appendChild(document.createTextNode('⛔ '+m+'　')); }
+  }catch(_){}
+});
+</script>
+<script src="https://cdn.bootcdn.net/ajax/libs/echarts/5.5.1/echarts.min.js"></script>
+<script>window.echarts||document.write('<script src="https://unpkg.com/echarts@5.5.1/dist/echarts.min.js"><\/script>')</script>
+<style>
+/* ============ 设计 token（dataviz 校验过的调色板） ============ */
+:root{
+  --bg:#f9f9f9; --card:#ffffff; --ink:#191919; --ink2:#666666; --ink3:#9c9c9c;
+  --line:rgba(11,11,11,.10); --grid:#e7e7e7; --axis:#c2c2c2;
+  --brand:#257de0; --brand-d:#1b64be; --brand-bg:rgba(37,125,224,.08);
+  --ok:#0aac23; --ok-bg:rgba(10,172,35,.10);
+  --warn:#fbb315; --warn-bg:rgba(251,179,21,.14);
+  --serious:#f18a59; --serious-bg:rgba(241,138,89,.13);
+  --crit:#dc3c3d; --crit-bg:rgba(220,60,61,.10);
+  --s1:#257de0;--s2:#f47230;--s3:#00b894;--s4:#f2a600;--s5:#ee7fac;--s6:#008a17;--s7:#6a4ce2;--s8:#ec4647;
+  --radius:8px; --shadow:0 1px 3px rgba(11,11,11,.06);
+  --sans:system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%}
+body{font:14px/1.55 var(--sans);color:var(--ink);background:var(--bg);overflow:hidden}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-thumb{background:#d5d5d5;border-radius:4px}
+a{color:var(--brand);text-decoration:none}
+button{font-family:var(--sans)}
+
+/* ============ 顶栏 ============ */
+.topbar{position:fixed;top:0;left:0;right:0;height:56px;background:#fff;border-bottom:1px solid var(--line);
+  display:flex;align-items:center;gap:16px;padding:0 20px;z-index:100}
+.logo{display:flex;align-items:center;gap:10px;font-size:16px;font-weight:600;letter-spacing:.5px}
+.logo .mark{width:30px;height:30px;border-radius:7px;background:linear-gradient(135deg,#257de0,#0f4a96);
+  display:flex;align-items:center;justify-content:center;color:#fff;font-size:16px}
+.logo small{font-size:11px;color:var(--ink3);font-weight:400;margin-left:2px}
+.topbar .sp{flex:1}
+.top-select{border:1px solid var(--line);border-radius:6px;padding:5px 8px;font-size:13px;color:var(--ink);background:#fff;outline:none}
+.bell{position:relative;cursor:pointer;font-size:19px;padding:6px;border-radius:6px;user-select:none}
+.bell:hover{background:var(--brand-bg)}
+.bell .bdg{position:absolute;top:-1px;right:-3px;min-width:17px;height:17px;border-radius:9px;background:var(--crit);
+  color:#fff;font-size:11px;line-height:17px;text-align:center;padding:0 4px;font-weight:600}
+.avatar{width:30px;height:30px;border-radius:50%;background:var(--brand-bg);color:var(--brand-d);
+  display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600;border:1px solid rgba(37,125,224,.3)}
+
+/* ============ 左侧一级菜单 ============ */
+.sidenav{position:fixed;top:56px;left:0;bottom:0;width:216px;background:#fff;border-right:1px solid var(--line);
+  padding:10px 8px;overflow-y:auto;z-index:90}
+.nav-group{font-size:11px;color:var(--ink3);padding:10px 10px 4px;letter-spacing:1px}
+.nav-item{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:7px;cursor:pointer;color:var(--ink);
+  margin-bottom:2px;font-size:13.5px;user-select:none}
+.nav-item .ico{width:20px;text-align:center;font-size:15px}
+.nav-item .no{font-size:11px;color:var(--ink3);width:16px}
+.nav-item:hover{background:var(--brand-bg)}
+.nav-item.active{background:var(--brand);color:#fff;font-weight:500}
+.nav-item.active .no{color:rgba(255,255,255,.75)}
+
+/* ============ 二级标签条 ============ */
+.mainwrap{margin-left:216px;padding-top:56px;height:100vh;display:flex;flex-direction:column}
+.subtabs{height:44px;background:#fff;border-bottom:1px solid var(--line);display:flex;align-items:center;
+  gap:4px;padding:0 20px;flex:none}
+.subtabs .st{padding:6px 14px;border-radius:6px;cursor:pointer;font-size:13px;color:var(--ink2);user-select:none}
+.subtabs .st:hover{background:var(--brand-bg);color:var(--brand-d)}
+.subtabs .st.active{background:var(--brand-bg);color:var(--brand-d);font-weight:600}
+.crumbs{display:flex;align-items:center;gap:6px;padding:10px 20px 0;color:var(--ink3);font-size:12.5px;flex:none}
+.crumbs b{color:var(--ink);font-size:15px;font-weight:600}
+.content{flex:1;overflow-y:auto;padding:12px 20px 28px}
+
+/* ============ 卡片与栅格 ============ */
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow);padding:16px}
+.card-h{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.card-t{font-size:14.5px;font-weight:600}
+.card-sub{font-size:12px;color:var(--ink3);margin-top:1px}
+.g4{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.g3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.g2{display:grid;grid-template-columns:repeat(2,1fr);gap:12px}
+.g23{display:grid;grid-template-columns:2fr 3fr;gap:12px}
+.g32{display:grid;grid-template-columns:3fr 2fr;gap:12px}
+.mt{margin-top:12px}.mb{margin-bottom:12px}
+.row{display:flex;align-items:center;gap:10px}
+.stat .lb{font-size:12.5px;color:var(--ink2)}
+.stat .v{font-size:26px;font-weight:600;margin:2px 0;line-height:1.2}
+.stat .v small{font-size:12px;color:var(--ink3);font-weight:400;margin-left:3px}
+.kpi .v{font-size:30px;font-weight:700}
+.delta{font-size:12px;font-weight:600;display:inline-flex;align-items:center;gap:2px}
+.delta.up{color:var(--ok)} .delta.dn{color:var(--crit)} .delta.wt{color:#b98900}
+.spark{height:34px;margin-top:4px}
+
+/* ============ 表格 ============ */
+.tbl{width:100%;border-collapse:collapse;font-size:13px}
+.tbl th{background:#fafafa;color:var(--ink2);font-weight:500;text-align:left;padding:8px 12px;
+  border-bottom:1px solid var(--line);white-space:nowrap}
+.tbl td{padding:8px 12px;border-bottom:1px solid var(--grid);vertical-align:middle}
+.tbl tr:last-child td{border-bottom:none}
+.tbl tr.clickable:hover{background:var(--brand-bg);cursor:pointer}
+.tbl .num,.num{font-variant-numeric:tabular-nums;text-align:right}
+.tbl .c{text-align:center}
+
+/* ============ 徽标 / 状态 ============ */
+.tag{display:inline-flex;align-items:center;gap:4px;font-size:12px;padding:2px 8px;border-radius:10px;white-space:nowrap}
+.tag .i{font-size:11px}
+.tag.ok{color:#006c10;background:var(--ok-bg)} .tag.warn{color:#8a6200;background:var(--warn-bg)}
+.tag.serious{color:#b04a1e;background:var(--serious-bg)} .tag.crit{color:#a52526;background:var(--crit-bg)}
+.tag.info{color:var(--brand-d);background:var(--brand-bg)} .tag.gray{color:var(--ink2);background:#f0f0f0}
+.tag.type{color:#4a3aa0;background:rgba(106,76,226,.10)}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px}
+
+/* ============ 按钮 ============ */
+.btn{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--line);background:#fff;color:var(--ink);
+  border-radius:7px;padding:7px 14px;font-size:13px;cursor:pointer;transition:.15s;user-select:none}
+.btn:hover{border-color:var(--brand);color:var(--brand-d)}
+.btn.pri{background:var(--brand);border-color:var(--brand);color:#fff}
+.btn.pri:hover{background:var(--brand-d);color:#fff}
+.btn.sm{padding:4px 10px;font-size:12px;border-radius:6px}
+.btn.ghost{border-style:dashed}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden}
+.seg span{padding:6px 14px;font-size:13px;cursor:pointer;color:var(--ink2);border-right:1px solid var(--line)}
+.seg span:last-child{border-right:none}
+.seg span.active{background:var(--brand);color:#fff}
+.switch{position:relative;width:36px;height:20px;border-radius:10px;background:#d0d0d0;cursor:pointer;transition:.2s;flex:none}
+.switch.on{background:var(--ok)}
+.switch::after{content:'';position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;transition:.2s}
+.switch.on::after{left:18px}
+
+/* ============ 测点网格 ============ */
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:8px}
+.pcell{border:1px solid var(--grid);border-radius:7px;padding:8px 10px;background:#fff}
+.pcell .pn{font-size:12px;color:var(--ink2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pcell .pv{font-size:18px;font-weight:600;font-variant-numeric:tabular-nums}
+.pcell .pv small{font-size:11px;color:var(--ink3);font-weight:400;margin-left:2px}
+.pcell .pr{font-size:11px;color:var(--ink3);margin-top:1px}
+.pcell.over{border-color:var(--crit);background:var(--crit-bg)}
+.pcell.over .pv{color:var(--crit)}
+
+/* ============ 组态图 ============ */
+.cfg{display:flex;gap:10px;align-items:stretch}
+.cfg .blk{flex:1;border:1px solid var(--line);border-radius:var(--radius);padding:10px;background:#fff;cursor:pointer;transition:.15s}
+.cfg .blk:hover{border-color:var(--brand);box-shadow:0 2px 8px rgba(37,125,224,.12)}
+.cfg .fig{height:64px;display:flex;align-items:center;justify-content:center}
+.cfg .bt{font-size:13px;font-weight:600;margin-top:4px}
+.cfg .brow{display:flex;justify-content:space-between;font-size:12px;color:var(--ink2);margin-top:2px}
+.flowline{flex:none;width:26px;display:flex;align-items:center;justify-content:center;color:var(--brand);font-size:16px}
+/* 首页机组示意图（与 meta2d/GasTurbineCanvas 同款动画） */
+.hw-flow{stroke-dasharray:10 6;animation:hwflow .8s linear infinite}
+@keyframes hwflow{to{stroke-dashoffset:-16}}
+.hw-comp{cursor:pointer;transition:opacity .15s}
+.hw-comp:hover{opacity:.85}
+.hw-comp:hover rect{stroke-width:3}
+.hw-dot{animation:hwdot 1.5s ease-in-out infinite}
+@keyframes hwdot{50%{opacity:.5}}
+/* 首页预警/日志行（与 HomePage.vue warning-item/log-item 同款） */
+.hm-row{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #f2f3f5;font-size:12px;cursor:pointer}
+.hm-row:last-child{border-bottom:none}
+.hm-lv{color:#fff;font-size:11px;padding:1px 7px;border-radius:4px;flex:none}
+.hm-wtxt{flex:1;color:#606266;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* ============ 流程步骤（异动根因四步） ============ */
+.steps{display:flex;gap:0;margin-bottom:14px}
+.step{flex:1;position:relative;text-align:center;padding:10px 4px;background:#fff;border:1px solid var(--line);color:var(--ink2);font-size:12.5px}
+.step:first-child{border-radius:8px 0 0 8px}
+.step:last-child{border-radius:0 8px 8px 0}
+.step .sn{display:inline-flex;width:20px;height:20px;border-radius:50%;background:#ececec;color:var(--ink2);
+  align-items:center;justify-content:center;font-size:12px;margin-right:5px}
+.step.done{background:var(--ok-bg);color:#006c10;border-color:rgba(10,172,35,.3)}
+.step.done .sn{background:var(--ok);color:#fff}
+.step.doing{background:var(--brand-bg);color:var(--brand-d);border-color:rgba(37,125,224,.35)}
+.step.doing .sn{background:var(--brand);color:#fff}
+
+/* ============ 对话面板 ============ */
+.chatfab{position:fixed;right:22px;bottom:24px;width:48px;height:48px;border-radius:50%;background:var(--brand);color:#fff;
+  font-size:22px;display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:120;
+  box-shadow:0 4px 14px rgba(37,125,224,.4);border:none}
+.chatfab:hover{background:var(--brand-d)}
+.chat{position:fixed;top:56px;right:0;bottom:0;width:400px;background:#fff;border-left:1px solid var(--line);
+  z-index:110;display:flex;flex-direction:column;transform:translateX(100%);transition:transform .25s ease;box-shadow:-6px 0 24px rgba(11,11,11,.08)}
+.chat.open{transform:translateX(0)}
+.chat-h{padding:12px 16px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:8px}
+.chat-h .t{font-weight:600}
+.chat-h .sub{font-size:11px;color:var(--ink3)}
+.msgs{flex:1;overflow-y:auto;padding:14px 16px;display:flex;flex-direction:column;gap:12px;background:#fafafa}
+.m{max-width:88%;border-radius:10px;padding:9px 12px;font-size:13px;line-height:1.6;white-space:pre-wrap;word-break:break-word}
+.m.user{align-self:flex-end;background:var(--brand);color:#fff;border-bottom-right-radius:3px}
+.m.bot{align-self:flex-start;background:#fff;border:1px solid var(--line);border-bottom-left-radius:3px}
+.m .src{font-size:11px;color:var(--ink3);margin-top:6px;padding-top:5px;border-top:1px dashed var(--grid)}
+.trace{font-size:11.5px;color:var(--ink2);background:#f4f6fa;border:1px solid var(--grid);border-radius:7px;padding:7px 9px;margin-bottom:6px}
+.trace div{padding:1px 0}
+.trace .tk{color:var(--brand-d)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;padding:8px 16px 0}
+.chip{font-size:12px;border:1px solid var(--line);border-radius:12px;padding:3px 10px;cursor:pointer;color:var(--ink2);background:#fff}
+.chip:hover{border-color:var(--brand);color:var(--brand-d)}
+.chat-in{display:flex;gap:8px;padding:10px 16px 14px}
+.chat-in input{flex:1;border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-size:13px;outline:none;font-family:var(--sans)}
+.chat-in input:focus{border-color:var(--brand)}
+.typing::after{content:'▍';animation:blink 1s steps(1) infinite;color:var(--brand)}
+@keyframes blink{50%{opacity:0}}
+
+/* ============ 告警弹层 / 抽屉 / 弹窗 / toast ============ */
+.pop{position:fixed;top:60px;right:70px;width:380px;max-height:70vh;background:#fff;border:1px solid var(--line);
+  border-radius:10px;box-shadow:0 8px 30px rgba(11,11,11,.14);z-index:130;display:none;flex-direction:column;overflow:hidden}
+.pop.open{display:flex}
+.pop-h{padding:12px 14px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between}
+.pop-list{overflow-y:auto}
+.aitem{padding:10px 14px;border-bottom:1px solid var(--grid);cursor:pointer}
+.aitem:hover{background:var(--brand-bg)}
+.aitem.unread .at{font-weight:600}
+.at{font-size:13px}
+.aitem .am{font-size:11.5px;color:var(--ink3);margin-top:2px;display:flex;gap:8px}
+.drawer{position:fixed;top:0;right:-460px;bottom:0;width:440px;background:#fff;z-index:140;box-shadow:-8px 0 30px rgba(11,11,11,.15);
+  transition:right .25s ease;display:flex;flex-direction:column}
+.drawer.open{right:0}
+.drawer-h{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
+.drawer-b{flex:1;overflow-y:auto;padding:16px 18px}
+.overlay{position:fixed;inset:0;background:rgba(11,11,11,.35);z-index:135;display:none;align-items:center;justify-content:center}
+.overlay.open{display:flex}
+.modal{background:#fff;border-radius:12px;width:520px;max-width:92vw;max-height:84vh;display:flex;flex-direction:column;overflow:hidden}
+.modal-h{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;font-weight:600}
+.modal-b{padding:16px 18px;overflow-y:auto}
+.x{cursor:pointer;color:var(--ink3);font-size:16px;padding:2px 6px;border-radius:5px}
+.x:hover{background:#f0f0f0;color:var(--ink)}
+.toasts{position:fixed;right:20px;bottom:84px;z-index:200;display:flex;flex-direction:column;gap:8px}
+.toast{background:#fff;border:1px solid var(--line);border-left:3px solid var(--brand);border-radius:8px;
+  padding:10px 14px;font-size:13px;box-shadow:0 4px 16px rgba(11,11,11,.12);animation:slidein .25s ease;max-width:340px}
+.toast.ok{border-left-color:var(--ok)} .toast.warn{border-left-color:var(--warn)} .toast.err{border-left-color:var(--crit)}
+@keyframes slidein{from{transform:translateX(30px);opacity:0}}
+
+/* ============ 其他 ============ */
+.badge-corner{position:fixed;left:10px;bottom:10px;z-index:80;background:rgba(11,11,11,.72);color:#fff;
+  font-size:11px;padding:3px 10px;border-radius:10px;letter-spacing:1px}
+.form{display:grid;grid-template-columns:110px 1fr;gap:10px 12px;align-items:center;font-size:13px}
+.form label{color:var(--ink2);text-align:right}
+.form input,.form select,.form textarea{border:1px solid var(--line);border-radius:6px;padding:7px 10px;font-size:13px;
+  outline:none;font-family:var(--sans);width:100%;background:#fff;color:var(--ink)}
+.form input:focus,.form select:focus,.form textarea:focus{border-color:var(--brand)}
+.drop{border:1.5px dashed var(--axis);border-radius:10px;padding:30px;text-align:center;color:var(--ink2);cursor:pointer;transition:.15s}
+.drop:hover{border-color:var(--brand);background:var(--brand-bg)}
+.drop .big{font-size:30px}
+.tree{font-size:13px;user-select:none}
+.tree .tn{padding:6px 8px;border-radius:6px;cursor:pointer;display:flex;align-items:center;gap:6px}
+.tree .tn:hover{background:var(--brand-bg)}
+.tree .tn.active{background:var(--brand-bg);color:var(--brand-d);font-weight:600}
+.tree .kids{margin-left:18px;border-left:1px dashed var(--grid);padding-left:6px}
+.legend-line{display:flex;flex-wrap:wrap;gap:12px;font-size:12px;color:var(--ink2);margin-top:8px}
+.legend-line b{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
+.chart{width:100%}
+.progress{height:8px;background:#efefef;border-radius:4px;overflow:hidden}
+.progress i{display:block;height:100%;border-radius:4px}
+.code{font-family:ui-monospace,Consolas,monospace;font-size:12px;background:#f6f7f9;border:1px solid var(--grid);
+  border-radius:7px;padding:10px 12px;white-space:pre-wrap;color:#333}
+.note{font-size:12px;color:var(--ink3)}
+.dag-wrap{display:flex;gap:12px}
+.dag-canvas{flex:1;border:1px solid var(--grid);border-radius:8px;background:
+  linear-gradient(90deg,#f4f4f4 1px,transparent 1px),linear-gradient(#f4f4f4 1px,transparent 1px);
+  background-size:22px 22px;min-height:360px;position:relative;overflow:auto}
+.dag-node{position:absolute;width:132px;background:#fff;border:1.5px solid var(--brand);border-radius:8px;padding:8px 10px;
+  cursor:pointer;box-shadow:var(--shadow);font-size:12.5px}
+.dag-node .nt{font-weight:600}
+.dag-node .nk{font-size:11px;color:var(--ink3)}
+.dag-node.sel{border-color:var(--brand-d);background:var(--brand-bg)}
+.dag-node.running{border-color:var(--ok);animation:pulse 1s ease infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 5px rgba(10,172,35,.15)}}
+@media (max-width:1360px){ .g4{grid-template-columns:repeat(2,1fr)} .g3{grid-template-columns:repeat(2,1fr)} }
+@media (max-width:1100px){ .sidenav{width:64px} .nav-item span.lbl,.nav-item .no{display:none} .mainwrap{margin-left:64px} }
+</style>
+</head>
+<body>
+<div id="errBanner" style="display:none;position:fixed;left:10px;right:10px;bottom:40px;z-index:400;background:#dc3c3d;color:#fff;font:12px/1.7 ui-monospace,Consolas,monospace;padding:8px 12px;border-radius:8px;max-height:45vh;overflow:auto;box-shadow:0 4px 16px rgba(11,11,11,.3)"></div>
+
+<!-- 顶栏 -->
+<header class="topbar">
+  <div class="logo"><div class="mark">⚡</div>燃气轮机智能运维系统<small>Demo</small></div>
+  <div class="sp"></div>
+  <span class="note" id="clock"></span>
+  <select class="top-select" id="roleSel" title="角色切换">
+    <option value="admin">超级管理员 admin</option>
+    <option value="engineer">工程师 engineer</option>
+    <option value="viewer">查看者 viewer</option>
+  </select>
+  <div class="bell" id="bell" title="统一告警中心">🔔<span class="bdg" id="bellBdg">0</span></div>
+  <div class="avatar" id="userAva">A</div>
+</header>
+
+<!-- 左侧一级菜单 -->
+<nav class="sidenav" id="nav"></nav>
+
+<!-- 主区 -->
+<div class="mainwrap">
+  <div class="subtabs" id="subtabs"></div>
+  <div class="crumbs"><span id="crumbMenu"></span><span>›</span><b id="crumbPage"></b></div>
+  <div class="content" id="page-mount"></div>
+</div>
+
+<!-- 对话面板 -->
+<button class="chatfab" id="chatFab" title="智能运维助手">💬</button>
+<aside class="chat" id="chat">
+  <div class="chat-h">
+    <div style="flex:1"><div class="t">智能运维助手</div>
+      <div class="sub">场景路由：对话 glm-4-flash · 思考模式：关 · <span id="chatModel">公网API</span></div></div>
+    <button class="btn sm" id="chatExport">导出 Markdown</button>
+    <span class="x" id="chatClose">✕</span>
+  </div>
+  <div class="msgs" id="msgs"></div>
+  <div class="chips" id="chips"></div>
+  <div class="chat-in">
+    <input id="chatInput" placeholder="输入问题，如：当前能效如何？为什么热耗率偏高？">
+    <button class="btn pri" id="chatSend">发送</button>
+  </div>
+</aside>
+
+<!-- 告警中心弹层 -->
+<div class="pop" id="alarmPop">
+  <div class="pop-h"><b>统一告警中心</b><span class="row"><a href="javascript:;" id="alarmRead" style="font-size:12px">全部已读</a><span class="x" id="alarmClose">✕</span></span></div>
+  <div class="row" style="padding:8px 14px 0;gap:6px;flex-wrap:wrap" id="alarmFilter"></div>
+  <div class="pop-list" id="alarmList"></div>
+</div>
+
+<!-- 通用抽屉 / 弹窗 / toast -->
+<div class="drawer" id="drawer"><div class="drawer-h"><b id="drawerT"></b><span class="x" onclick="UI.drawer(false)">✕</span></div><div class="drawer-b" id="drawerB"></div></div>
+<div class="overlay" id="modal"><div class="modal"><div class="modal-h"><span id="modalT"></span><span class="x" onclick="UI.modal(false)">✕</span></div><div class="modal-b" id="modalB"></div></div></div>
+<div class="toasts" id="toasts"></div>
+<div class="badge-corner">DEMO 原型 v2.3 · 模拟数据 · 首页已对齐 HomePage.vue</div>
+
+<script>
+/* ================================================================
+ * 核心骨架 — API 契约（各页面模块依赖）
+ * MOCK   : params 参数定义 / value(k) / series(k,n,step) / tick
+ * Utils  : chart(el,opt) / fmt / toast / modal / drawer / downloadFile
+ *          every(ms,fn) 页面定时器（路由切换自动清理）/ esc / tbl
+ * AlarmBus / ChatBus / Nav
+ * ================================================================ */
+'use strict';
+/* ---------- 调色板 ---------- */
+const C = {
+  brand:'#257de0', ink:'#191919', ink2:'#666666', ink3:'#9c9c9c', grid:'#e7e7e7', axis:'#c2c2c2',
+  ok:'#0aac23', warn:'#fbb315', serious:'#f18a59', crit:'#dc3c3d',
+  S:['#257de0','#f47230','#00b894','#f2a600','#ee7fac','#008a17','#6a4ce2','#ec4647'],
+};
+const LVL = {
+  '紧急':{tag:'crit', icon:'⛔'}, '严重':{tag:'serious', icon:'🔶'}, '预警':{tag:'warn', icon:'⚠️'},
+  '提示':{tag:'info', icon:'ℹ️'}, '正常':{tag:'ok', icon:'✔️'}, '优':{tag:'ok', icon:'✔️'}, '劣':{tag:'crit', icon:'✖️'},
+};
+
+/* ---------- SCADA 29 项参数定义（口径与数据字典一致） ---------- */
+const PARAMS = [
+  {id:'P001',k:'T1', name:'压气机进口温度 T1', unit:'°C',    sub:'压气机', lo:10,   hi:40,     d:1},
+  {id:'P002',k:'P1', name:'压气机进口压力 P1', unit:'MPa',   sub:'压气机', lo:0.09, hi:0.11,   d:3},
+  {id:'P003',k:'T2', name:'压气机出口温度 T2', unit:'°C',    sub:'压气机', lo:380,  hi:460,    d:1},
+  {id:'P004',k:'P2', name:'压气机出口压力 P2', unit:'MPa',   sub:'压气机', lo:1.2,  hi:1.9,    d:3},
+  {id:'P005',k:'AF', name:'空气流量',          unit:'kg/s',  sub:'压气机', lo:480,  hi:720,    d:1},
+  {id:'P006',k:'T3', name:'透平进口温度 T3',   unit:'°C',    sub:'燃烧室', lo:1050, hi:1350,   d:0},
+  {id:'P007',k:'P3', name:'燃烧室出口压力 P3', unit:'MPa',   sub:'燃烧室', lo:1.1,  hi:1.8,    d:3},
+  {id:'P008',k:'GF', name:'天然气瞬时流量',    unit:'万Nm³/h',sub:'燃烧室', lo:4,   hi:7,      d:2},
+  {id:'P009',k:'GA', name:'天然气累计流量',    unit:'万Nm³', sub:'燃烧室', lo:8000, hi:12000,  d:0},
+  {id:'P010',k:'GT', name:'燃气温度',          unit:'°C',    sub:'燃烧室', lo:0,    hi:40,     d:1},
+  {id:'P011',k:'GP', name:'燃气压力',          unit:'MPa',   sub:'燃烧室', lo:1.5,  hi:4,      d:2},
+  {id:'P012',k:'LHV',name:'天然气低位热值',    unit:'MJ/Nm³',sub:'燃烧室', lo:31,   hi:38,     d:1},
+  {id:'P013',k:'O2', name:'排烟含氧量',        unit:'%',     sub:'燃烧室', lo:10,   hi:18,     d:1},
+  {id:'P014',k:'CO', name:'CO排放',            unit:'ppm',   sub:'燃烧室', lo:0,    hi:20,     d:1},
+  {id:'P015',k:'UHC',name:'未燃碳氢',          unit:'ppm',   sub:'燃烧室', lo:0,    hi:10,     d:1},
+  {id:'P016',k:'T4', name:'透平出口温度 T4',   unit:'°C',    sub:'透平',   lo:500,  hi:600,    d:1},
+  {id:'P017',k:'P4', name:'透平出口压力 P4',   unit:'MPa',   sub:'透平',   lo:0.09, hi:0.11,   d:3},
+  {id:'P018',k:'PW', name:'发电机有功功率',    unit:'MW',    sub:'发电机', lo:160,  hi:230,    d:1},
+  {id:'P019',k:'EA', name:'累计发电量',        unit:'MWh',   sub:'发电机', lo:50000,hi:80000,  d:0},
+  {id:'P020',k:'SF', name:'主蒸汽流量',        unit:'t/h',   sub:'汽机',   lo:50,   hi:100,    d:1},
+  {id:'P021',k:'ST', name:'主蒸汽温度',        unit:'°C',    sub:'汽机',   lo:470,  hi:550,    d:1},
+  {id:'P022',k:'SP', name:'主蒸汽压力',        unit:'MPa',   sub:'汽机',   lo:3,    hi:5.5,    d:2},
+  {id:'P023',k:'SPW',name:'汽机发电功率',      unit:'MW',    sub:'汽机',   lo:70,   hi:130,    d:1},
+  {id:'P024',k:'HI', name:'HRB进口烟温',       unit:'°C',    sub:'余热锅炉',lo:500, hi:600,    d:1},
+  {id:'P025',k:'HO', name:'HRB出口烟温',       unit:'°C',    sub:'余热锅炉',lo:70,  hi:130,    d:1},
+  {id:'P026',k:'HT', name:'HRB蒸汽温度',       unit:'°C',    sub:'余热锅炉',lo:470, hi:540,    d:1},
+  {id:'P027',k:'HP', name:'HRB蒸汽压力',       unit:'MPa',   sub:'余热锅炉',lo:2.5, hi:5,      d:2},
+  {id:'P028',k:'VX', name:'振动_轴向',         unit:'mm/s',  sub:'辅助',   lo:0,    hi:7,      d:2},
+  {id:'P029',k:'VY', name:'振动_垂向',         unit:'mm/s',  sub:'辅助',   lo:0,    hi:7,      d:2},
+];
+const byK = {}; PARAMS.forEach(p=>byK[p.k]=p);
+const byName = {}; PARAMS.forEach(p=>byName[p.name]=p);
+
+/* ---------- 部件配置（与 monitorConfig.ts 一致） ---------- */
+const COMPS = {
+  compressor:{t:'压气机', en:'Compressor', subs:['压气机'], ind:'压气机效率', trend:['T2','P2']},
+  combustion:{t:'燃烧室', en:'Combustor',  subs:['燃烧室'], ind:'燃烧效率', trend:['T3','GF']},
+  turbine:  {t:'透平',   en:'Turbine',    subs:['透平'],   ind:'透平效率', trend:['T4','P4']},
+  generator:{t:'发电机', en:'Generator',  subs:['发电机'], ind:null,      trend:['PW']},
+  auxiliary:{t:'辅机',   en:'Auxiliary',  subs:['汽机','余热锅炉','辅助'], ind:null, trend:['SPW','ST']},
+};
+
+/* ---------- 确定性伪随机（保证刷新后形态稳定） ---------- */
+function seedOf(s){let h=0;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))>>>0;return h}
+function rngOf(seed){let s=seed%2147483647; if(s<=0)s+=2147483646;
+  return ()=>{s=s*16807%2147483647; return (s-1)/2147483646}}
+
+/* ---------- Mock 引擎 ---------- */
+const MOCK = (()=>{
+  const st={};
+  PARAMS.forEach(p=>{
+    const r=rngOf(seedOf(p.k));
+    st[p.k]= p.lo+(p.hi-p.lo)*(0.42+r()*0.2);
+  });
+  // 剧情化初始值：贴合真实运行工况 + 为告警埋点
+  st.T1=24.6; st.P1=0.101; st.T2=418.5; st.P2=1.62; st.AF=610;
+  st.T3=1247; st.P3=1.585; st.GF=5.28; st.GA=9860; st.GT=18.4; st.GP=2.65;
+  st.LHV=34.8; st.O2=14.2; st.CO=8.6; st.UHC=2.3;
+  st.T4=571.2; st.P4=0.103; st.PW=196.4; st.EA=68400;
+  st.SF=76.5; st.ST=512.3; st.SP=4.18; st.SPW=96.8;
+  st.HI=569.1; st.HO=98.6; st.HT=504.2; st.HP=3.72;
+  st.VX=3.42; st.VY=4.86;   // VY 偏高，为 E4 事件埋点
+  const biases={T4:+0.010, VY:+0.008, CO:+0.004};   // 缓慢向越限漂移的测点
+  function step(){
+    PARAMS.forEach(p=>{
+      const span=p.hi-p.lo, b=biases[p.k]||0;
+      let v=st[p.k]+(Math.random()-0.48+b)*span*0.012;
+      st[p.k]=Math.max(p.lo-span*0.03, Math.min(p.hi+span*0.035, v));
+    });
+  }
+  setInterval(step, 3000);
+  function round(v,d){return +(+v).toFixed(d)}
+  return {
+    params: PARAMS,
+    value(k){ return round(st[k], byK[k].d) },
+    all(){ const o={}; PARAMS.forEach(p=>o[p.k]=this.value(p.k)); return o },
+    over(k){ const p=byK[k], v=st[k]; return v>p.hi||v<p.lo },
+    series(k,n,stepSec){                       // 最近 n 点随机游走序列，终点=当前值
+      const p=byK[k], r=rngOf(seedOf(k+'#s')+n);
+      const pts=[]; let v=st[k];
+      for(let i=0;i<n;i++){
+        pts.unshift({t:new Date(Date.now()-i*stepSec*1000), v:round(v,p.d)});
+        v=clamp(v-(r()-0.5)*span2(p)*0.02, p.lo-span2(p)*0.05, p.hi+span2(p)*0.05);
+      }
+      return pts;
+    },
+    step,
+  };
+  function span2(p){return p.hi-p.lo}
+  function clamp(v,a,b){return Math.max(a,Math.min(b,v))}
+})();
+
+/* ---------- 能效指标 / 损失 / 对标（口径与后端 mock_data.py 一致） ---------- */
+const INDICATORS=[
+  {n:'发电气耗',   v:0.234, d:0.225, best:0.218, u:'Nm³/kWh', dir:-1, dd:3},
+  {n:'压气机效率', v:86.4,  d:88.0,  best:89.5,  u:'%',  dir:1, dd:1},
+  {n:'燃烧效率',   v:98.3,  d:99.0,  best:99.2,  u:'%',  dir:1, dd:1},
+  {n:'透平效率',   v:88.9,  d:90.0,  best:91.0,  u:'%',  dir:1, dd:1},
+  {n:'热耗率',     v:8247,  d:8000,  best:7950,  u:'kJ/kWh', dir:-1, dd:0},
+  {n:'发电效率',   v:43.66, d:45.00, best:45.28, u:'%',  dir:1, dd:2},
+  {n:'联合循环效率',v:56.8, d:58.0,  best:59.5,  u:'%',  dir:1, dd:1},
+];
+const LOSSES=[
+  {n:'压气机效率损失', v:1.90, d:0.50, u:'%'},
+  {n:'燃烧效率损失',   v:0.70, d:0.30, u:'%'},
+  {n:'透平效率损失',   v:1.30, d:0.40, u:'%'},
+  {n:'排气热损失',     v:4.20, d:3.50, u:'%'},
+  {n:'机械损失',       v:1.10, d:1.00, u:'%'},
+  {n:'发电机损失',     v:1.60, d:1.20, u:'%'},
+  {n:'厂用电消耗',     v:5.20, d:4.50, u:'%'},
+];
+const WATERFALL=[   // 热耗率 +247 kJ/kWh 的偏差分解（正=劣化增耗，负=改善降耗）
+  {n:'压气机效率',v:96},{n:'燃烧效率',v:38},{n:'透平效率',v:54},
+  {n:'排气热损失',v:45},{n:'机械损失',v:-12},{n:'发电机损失',v:18},{n:'厂用电',v:8},
+];
+const BENCH={ peer:'F级燃气轮机机组（同类 6 台）', period:'近 30 天', rows:[
+  {ind:'厂用电率',     a:4.6,   b:4.9,   u:'%',  better:-1},
+  {ind:'利用小时',     a:4200,  b:4350,  u:'h',  better:1},
+  {ind:'平均发电负荷', a:196.4, b:201.2, u:'MW', better:1},
+  {ind:'负荷率',       a:88.5,  b:90.2,  u:'%',  better:1},
+  {ind:'发电计划完成率',a:96.8, b:95.4,  u:'%',  better:1},
+  {ind:'热电比',       a:0.92,  b:0.88,  u:'',   better:1},
+  {ind:'售电收入',     a:11800, b:11200, u:'万元',better:1},
+]};
+const RULES=[
+  {id:'R001',name:'排气温度超限预警规则',cond:'透平出口温度 T4 > 580°C 且持续 3 个采样周期',
+   concl:'燃烧器状态异常或燃气品质变化，可能导致透平叶片过热',conf:0.85,sev:'高',tag:'透平效率下降',
+   act:['立即检查 T4 温度分布是否均匀','对比 T3 温度判断是否燃烧室侧异常','检查燃料流量和热值是否突变','若 T4 > 600°C 触发降负荷保护'],
+   kb:['实体：透平与燃烧室','概念：排气温度分散度 TTDM']},
+  {id:'R002',name:'压气机效率劣化诊断规则',cond:'压气机等熵效率 < 86% 或较基准值下降超过 2 个百分点',
+   concl:'叶片积垢或入口滤网堵塞，导致压气机性能下降',conf:0.80,sev:'中',tag:'压气机效率下降',
+   act:['检查压气机入口滤网压差','安排在线清洗（50~70% 负荷下执行）','若在线清洗无效，安排离线清洗','复核空气过滤器滤芯状态'],
+   kb:['实体：压气机','对比：在线清洗 vs 离线清洗']},
+  {id:'R003',name:'热耗率偏离设计值规则',cond:'热耗率偏差 > 200 kJ/kWh（偏离设计值 > 2.5%）',
+   concl:'综合性能劣化，需逐级分解定位：压气机/燃烧室/透平/余热锅炉',conf:0.90,sev:'中',tag:'综合',
+   act:['执行逐级分解分析，定位效率损失最大环节','对比各部件效率与设计值偏差','检查燃料热值是否有变化','评估是否需要安排检修'],
+   kb:['概念：热耗率','词条：耗差分析方法综述']},
+  {id:'R004',name:'振动超限紧急规则',cond:'振动_轴向 > 7.0 mm/s 或 振动_垂向 > 7.0 mm/s',
+   concl:'转子系统异常（不平衡/不对中/轴承故障），需立即处置',conf:0.92,sev:'高',tag:'振动异常',
+   act:['振动 > 11 mm/s 立即跳闸停机','7~11 mm/s 降负荷至 50% 并安排检修','频谱分析确定振动主导频率','检查轴承温度和润滑油系统'],
+   kb:['概念：轴系振动监测']},
+];
+/* 异动事件（口径与 hd_fault_detect 一致：残差|Δ|>4、段长≥3、组合状态切分事件窗） */
+const EVENTS=[
+  {id:'E1',cls:'单独异常',   params:['P2'],          start:'10:21:40',end:'10:26:05',dur:'4.4 min',cnt:14,maxr:6.2},
+  {id:'E2',cls:'两两同时异常',params:['T4','P4'],     start:'11:05:12',end:'11:09:47',dur:'4.6 min',cnt:21,maxr:7.8},
+  {id:'E3',cls:'随负荷同步增长',params:['T4'],        start:'13:42:03',end:'13:51:36',dur:'9.6 min',cnt:38,maxr:9.4,r:0.78},
+  {id:'E4',cls:'其他测点异常',params:['VY'],          start:'14:20:55',end:'14:23:12',dur:'2.3 min',cnt:9, maxr:5.1},
+];
+const LLM_MODELS=[
+  {id:'glm4', name:'智谱 GLM-4-Flash', type:'公网API', ep:'https://open.bigmodel.cn/api/paas/v4', mid:'glm-4-flash',
+   timeout:30, max:4096, think:false, key:'sk-****9f3a', on:true},
+  {id:'qwen', name:'Qwen2.5-14B 本地', type:'本地模型', ep:'http://10.0.0.21:8000/v1', mid:'qwen2.5-14b-instruct',
+   timeout:120, max:8192, think:false, key:'—', on:true},
+  {id:'dsr1', name:'DeepSeek-R1 推理', type:'公网API', ep:'https://api.deepseek.com/v1', mid:'deepseek-reasoner',
+   timeout:300, max:8192, think:true, key:'sk-****21ce', on:false},
+];
+const SCENE_ROUTE={ '对话':'glm4', '根因分析':'qwen', '词条生成':'glm4' };
+const ALGO_MODELS=[
+  {id:'hd1_97', algo:'XGBoost', desc:'异动检测（残差 + 分位区间）', pts:'41 测点（运行监督）', ver:'v1.2 · py3.12 重训',
+   on:true, weight:'hd1_97_xgb_v12.pkl · 2.1 MB · 2026-10-18 重训'},
+  {id:'bench_reg', algo:'RRCF 回归', desc:'动态基准值模型', pts:'关键参数组（能效/健康评估）', ver:'v0.9',
+   on:false, weight:'bench_rrcf_v09.pkl · 0.8 MB · 2026-08-02'},
+];
+const SKILLS=[
+  {n:'能效分析', d:'查询并解读七大能效指标', tools:'get_efficiency_analysis', on:true, calls:1264},
+  {n:'耗差分析', d:'损失项分解与主要耗差定位', tools:'get_loss_analysis', on:true, calls:987},
+  {n:'对标分析', d:'与同类机组指标对比', tools:'get_benchmark_analysis', on:true, calls:432},
+  {n:'异动检测解读', d:'XGBoost 异动事件自然语言解读', tools:'xgb_anomaly_detect', on:true, calls:356},
+  {n:'根因推理', d:'规则 + 因果图 + LLM 综合根因', tools:'root_cause_diagnosis', on:true, calls:289},
+  {n:'知识库检索', d:'技术知识库 wiki 词条检索', tools:'kb_search', on:true, calls:1712},
+  {n:'功率优化建议', d:'热电协调与功率优化建议', tools:'power_optimize', on:false, calls:77},
+];
+const TASKS=[
+  {n:'每日耗差日报', cron:'0 7 * * *', type:'定时', on:true, last:'今日 07:00 · 成功 · 12s', next:'明日 07:00'},
+  {n:'能效指标巡检', cron:'0 */4 * * *', type:'定时', on:true, last:'今日 16:00 · 成功 · 8s', next:'今日 20:00'},
+  {n:'异动检测批处理', cron:'30 20 * * *', type:'定时', on:false, last:'昨日 20:30 · 成功 · 41s', next:'—'},
+  {n:'热耗率超标条件触发', cron:'热耗率 > 8200 kJ/kWh 持续 30min', type:'条件', on:true, last:'昨日 14:22 · 成功 · 6s', next:'条件满足时'},
+];
+const RUNS=[
+  ['今日 16:00','能效指标巡检','定时','8s','成功'],['今日 07:00','每日耗差日报','定时','12s','成功'],
+  ['昨日 20:30','异动检测批处理','定时','41s','成功'],['昨日 16:00','能效指标巡检','定时','8s','成功'],
+  ['昨日 14:22','热耗率超标条件触发','条件','6s','成功'],['昨日 07:00','每日耗差日报','定时','11s','成功'],
+];
+const WIKI=[
+  {t:'压气机（燃气轮机部件）', type:'实体',   sub:'压气机', src:'《M701F 燃机设备手册》', date:'2026-11-12', up:2},
+  {t:'透平与燃烧室',          type:'实体',   sub:'透平',   src:'《M701F 燃机设备手册》', date:'2026-11-12', up:2},
+  {t:'余热锅炉 HRB',          type:'实体',   sub:'余热锅炉',src:'《余热锅炉运行规程》',  date:'2026-10-30', up:1},
+  {t:'热耗率',                type:'概念',   sub:'能效',   src:'《电厂热力经济指标体系》',date:'2026-11-20', up:3},
+  {t:'等熵效率',              type:'概念',   sub:'压气机', src:'《工程热力学基础》',     date:'2026-10-18', up:1},
+  {t:'排气温度分散度 TTDM',   type:'概念',   sub:'透平',   src:'《燃机运行规程》',       date:'2026-11-02', up:1},
+  {t:'轴系振动监测',          type:'概念',   sub:'辅助',   src:'《振动监测导则》',       date:'2026-09-25', up:1},
+  {t:'《燃气轮机运行规程》摘要',type:'内容摘要',sub:'综合', src:'raw/燃机运行规程.docx', date:'2026-11-28', up:1},
+  {t:'《XGBoost 异动检测算法说明》摘要',type:'内容摘要',sub:'诊断',src:'raw/algorithm_manual.md',date:'2026-11-25', up:2},
+  {t:'在线清洗 vs 离线清洗',  type:'对比分析',sub:'压气机', src:'综合词条',             date:'2026-11-15', up:1},
+  {t:'动态基准值 vs 固定设计值',type:'对比分析',sub:'能效', src:'综合词条',             date:'2026-11-10', up:1},
+  {t:'燃机智能运维知识体系总览',type:'总览综述',sub:'综合', src:'体系归纳',             date:'2026-11-30', up:1},
+];
+const WTYPE_COLOR={'实体':0,'概念':1,'内容摘要':2,'对比分析':3,'总览综述':4};
+const INTERFACES=[
+  {n:'消缺系统',   auth:'Bearer',  ep:'https://oms.example-power.cn/api/v3', on:true, last:'今日 09:12 · 200'},
+  {n:'运维管理系统',auth:'API Key', ep:'https://eam.example-power.cn/openapi', on:true, last:'昨日 17:40 · 200'},
+  {n:'点巡检系统', auth:'Basic',   ep:'https://patrol.example-power.cn/api',  on:false, last:'—'},
+];
+
+/* ---------- 工具 ---------- */
+const UI=(()=> {
+  const charts=[];
+  let chartOK=!!window.echarts;
+  return {
+    esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))},
+    fmt(n,d=1){ if(n==null||isNaN(n))return '—';
+      return (+n).toFixed(d).replace(/\B(?=(\d{3})+(?!\d))/g,',') },
+    el(id){return document.getElementById(id)},
+    /* 页面级定时器：路由切换自动清理 */
+    _timers:[],
+    every(ms,fn){ const id=setInterval(fn,ms); this._timers.push(id); return id },
+    _clearPage(){ this._timers.forEach(clearInterval); this._timers=[];
+      charts.forEach(c=>{try{c.dispose()}catch(e){}}); charts.length=0; },
+    /* 图表：统一主题 + 自动 resize */
+    chart(el,opt){
+      if(!el) return null;
+      if(!chartOK){ if(!UI._warned){UI._warned=1; UI.toast('ECharts 未能加载，图表不可用（请检查网络）','err')} return null }
+      const c=echarts.init(el);
+      const base={ color:C.S, animationDuration:300,
+        textStyle:{fontFamily:'system-ui,"Microsoft YaHei",sans-serif', color:C.ink2, fontSize:12},
+        tooltip:{trigger:opt.tooltip&&opt.tooltip.trigger||'axis',
+          axisPointer:opt.tooltip&&opt.tooltip.type||'shadow',
+          backgroundColor:'#fff', borderColor:'rgba(11,11,11,.12)', textStyle:{color:C.ink, fontSize:12}} };
+      const o=UI.merge(base,opt);
+      (o.series||[]).forEach(s=>{ if(s.type==='line'){
+        if(!s.lineStyle)s.lineStyle={width:2};
+        if(s.symbolSize==null)s.symbolSize=0; } });
+      c.setOption(o); charts.push(c); return c;
+    },
+    resizeAll(){ charts.forEach(c=>{try{c.resize()}catch(e){}}) },
+    merge(a,b){ const o=Object.assign({},a);
+      for(const k in b){ if(b[k]&&typeof b[k]==='object'&&!Array.isArray(b[k])&&a[k]&&typeof a[k]==='object'&&!Array.isArray(a[k])) o[k]=UI.merge(a[k],b[k]); else o[k]=b[k] }
+      return o },
+    toast(msg,type){ const t=document.createElement('div'); t.className='toast '+(type||''); t.textContent=msg;
+      UI.el('toasts').appendChild(t); setTimeout(()=>{t.style.opacity='0';t.style.transition='opacity .3s';setTimeout(()=>t.remove(),320)},2600) },
+    modal(on,title,html,width){ const m=UI.el('modal');
+      if(on===false){m.classList.remove('open');return}
+      m.querySelector('.modal').style.width=(width||520)+'px';
+      UI.el('modalT').textContent=title; UI.el('modalB').innerHTML=html; m.classList.add('open') },
+    drawer(on,title,html){ const d=UI.el('drawer');
+      if(on===false){d.classList.remove('open');return}
+      UI.el('drawerT').textContent=title; UI.el('drawerB').innerHTML=html; d.classList.add('open') },
+    downloadFile(name,content,mime){ const b=new Blob([content],{type:mime||'text/plain;charset=utf-8'});
+      const a=document.createElement('a'); a.href=URL.createObjectURL(b); a.download=name; a.click();
+      setTimeout(()=>URL.revokeObjectURL(a.href),2000) },
+    tag(lv,text){ const m=LVL[lv]||{tag:'gray',icon:''}; return '<span class="tag '+m.tag+'"><span class="i">'+m.icon+'</span>'+(text||lv)+'</span>' },
+    switchEl(on,attr){ return '<span class="switch'+(on?' on':'')+'" '+attr+'></span>' },
+    tbl(cols,rows,opt={}){ // cols:[{t,k,f,cls,w}] rows:[对象数组]
+      let h='<table class="tbl"><thead><tr>'+cols.map(c=>'<th'+(c.w?' style="width:'+c.w+'"':'')+(c.cls?' class="'+c.cls+'"':'')+'>'+c.t+'</th>').join('')+'</tr></thead><tbody>';
+      rows.forEach((r,i)=>{
+        h+='<tr'+(opt.onRow?' data-i="'+i+'" class="clickable"':'')+'>';
+        cols.forEach(c=>{ let v=c.f?c.f(r,i):(c.k?r[c.k]:''); if(v==null)v='—';
+          h+='<td'+(c.cls?' class="'+c.cls+'"':'')+'>'+v+'</td>' });
+        h+='</tr>';
+      });
+      if(!rows.length) h+='<tr><td colspan="'+cols.length+'" class="c note">暂无数据</td></tr>';
+      return h+'</tbody></table>';
+    },
+    empty(msg){ return '<div class="c note" style="padding:30px">'+(msg||'暂无数据')+'</div>' },
+  };
+})();
+window.addEventListener('resize',()=>UI.resizeAll());
+setInterval(()=>{ const d=new Date();
+  UI.el('clock').textContent=d.toLocaleDateString('zh-CN')+' '+d.toLocaleTimeString('zh-CN',{hour12:false});
+},1000);
+
+/* ---------- 告警中心 ---------- */
+const AlarmBus=(()=>{
+  let seq=5;
+  let list=[
+    {id:1,src:'运行诊断',lv:'严重',t:'异动事件 E3：透平出口温度 T4 残差超限（最大 9.4）',time:'13:52',page:'diag-supervision',read:false},
+    {id:2,src:'能效分析',lv:'预警',t:'热耗率 8,247 kJ/kWh，偏离设计值 +3.1%（阈值 2.5%）',time:'13:05',page:'loss-rootcause',read:false},
+    {id:3,src:'在线监测',lv:'预警',t:'透平出口温度 T4 接近上限（571°C / 600°C）',time:'12:44',page:'monitor-turbine',read:false},
+    {id:4,src:'运行诊断',lv:'提示',t:'异动事件 E2 已结束：T4/P4 两两同时异常，持续 4.6 min',time:'11:10',page:'diag-anomaly',read:false},
+    {id:5,src:'在线监测',lv:'提示',t:'CO 排放 8.6 ppm，接近提示上限',time:'10:18',page:'monitor-combustion',read:false},
+  ];
+  let filter='全部';
+  function unread(){ return list.filter(a=>!a.read).length }
+  function renderBell(){ UI.el('bellBdg').textContent=unread(); UI.el('bellBdg').style.display=unread()?'':'none' }
+  function renderList(){
+    const f=UI.el('alarmFilter');
+    f.innerHTML=['全部','在线监测','能效分析','运行诊断'].map(s=>
+      '<span class="chip" data-f="'+s+'" style="'+(filter===s?'background:var(--brand-bg);color:var(--brand-d);border-color:var(--brand)':'')+'">'+s+'</span>').join('');
+    f.querySelectorAll('.chip').forEach(c=>c.onclick=()=>{filter=c.dataset.f;renderList()});
+    const rows=list.filter(a=>filter==='全部'||a.src===filter);
+    UI.el('alarmList').innerHTML= rows.length? rows.map(a=>{
+      return '<div class="aitem'+(a.read?'':' unread')+'" data-id="'+a.id+'">'+
+        '<div class="at">'+UI.tag(a.lv)+' '+UI.esc(a.t)+'</div>'+
+        '<div class="am"><span>'+a.src+'</span><span>'+a.time+'</span><span>'+(a.read?'已读':'未读')+'</span></div></div>';
+    }).join('') : UI.empty('该来源暂无告警');
+    UI.el('alarmList').querySelectorAll('.aitem').forEach(el=>el.onclick=()=>{
+      const a=list.find(x=>x.id==el.dataset.id); if(!a)return;
+      a.read=true; renderBell(); renderList(); UI.el('alarmPop').classList.remove('open');
+      if(a.page) Nav.goto(a.page);
+    });
+  }
+  UI.el('bell').onclick=()=>{ const p=UI.el('alarmPop'); const opening=!p.classList.contains('open');
+    p.classList.toggle('open'); if(opening) renderList(); };
+  UI.el('alarmClose').onclick=()=>UI.el('alarmPop').classList.remove('open');
+  UI.el('alarmRead').onclick=()=>{ list.forEach(a=>a.read=true); renderBell(); renderList(); UI.toast('已全部标记为已读','ok') };
+  renderBell();
+  return {
+    push(o){ list.unshift({id:++seq,src:o.source||'在线监测',lv:o.level||'提示',t:o.title,time:o.time||new Date().toTimeString().slice(0,5),page:o.pageId,read:false});
+      if(list.length>30)list.pop(); renderBell();
+      if(UI.el('alarmPop').classList.contains('open'))renderList();
+      UI.toast('新告警：'+o.title,'warn') },
+    count:()=>list.length,
+    list:()=>list.slice(),
+  };
+})();
+
+/* ---------- 对话面板（Agent 调度模拟） ---------- */
+const ChatBus=(()=>{
+  const box=()=>UI.el('msgs');
+  const hist=[];
+  const INTENTS=[
+    {k:/能效|效率|指标/, agent:'运营优化 Agent', tools:['get_efficiency_analysis'], scene:'能效分析',
+      ans:()=>{ const i=n=>INDICATORS.find(x=>x.n===n);
+        return { t:'当前机组能效概况（GT-01 · 刚才分析）：\n'+
+        '· 压气机效率 '+i('压气机效率').v+'%（设计 '+i('压气机效率').d+'%，偏差 -1.6pp）⚠️\n'+
+        '· 燃烧效率 '+i('燃烧效率').v+'%（设计 99.0%）\n'+
+        '· 透平效率 '+i('透平效率').v+'%（设计 90.0%）\n'+
+        '· 热耗率 '+UI.fmt(i('热耗率').v,0)+' kJ/kWh，偏离设计值 +3.1%（阈值 2.5%）❌\n'+
+        '· 联合循环效率 '+i('联合循环效率').v+'%（设计 58.0%）\n\n'+
+        '初步判断：压气机效率下降是主要拖累项，建议检查入口滤网压差，并评估在线清洗（50~70% 负荷执行）。详见「能效智能分析 → 耗差根因分析」。',
+        src:'依据：能效分析模型 + 专家规则 R002/R003' } } },
+    {k:/耗差|损失/, agent:'运营优化 Agent', tools:['get_loss_analysis'], scene:'能效分析',
+      ans:()=>({t:'实时耗差分析结果：总损失 15.0%（设计 11.4%，偏差 +3.6pp）。\nTop-3 损失项：\n1. 厂用电消耗 5.2%（设计 4.5%）\n2. 排气热损失 4.2%（设计 3.5%）\n3. 压气机效率损失 1.9%（设计 0.5%，偏差最大 +1.4pp）\n\n压气机效率损失偏差最大，与压气机效率下降相互印证；排气热损失偏高与 T4 偏高（571°C）一致。建议按「耗差根因分析」继续逐级分解。'})},
+    {k:/对标|同类|对比/, agent:'运营优化 Agent', tools:['get_benchmark_analysis'], scene:'对标分析',
+      ans:()=>({t:'对标分析（'+BENCH.peer+' · '+BENCH.period+'）：\n· 领先：发电计划完成率 96.8%（同类均值 95.4%）、热电比 0.92（0.88）、售电收入领先约 5.4%\n· 落后：利用小时少 150h、平均负荷低 4.8MW、负荷率低 1.7pp\n\n综合判断：本机组计划执行良好，但负荷水平偏低导致热耗偏高。建议结合电网计划争取高负荷时段运行，负荷率提升至 90% 以上。'})},
+    {k:/异动|检测|残差|事件/, agent:'设备运维 Agent', tools:['xgb_anomaly_detect'], scene:'根因分析',
+      ans:()=>({t:'XGBoost 异动检测（模型 hd1_97 · v1.2）：最近一次批量推理检出 4 个事件窗：\n· E1 10:21 压气机排气压力 单独异常（最大残差 6.2）\n· E2 11:05 T4/P4 两两同时异常（7.8）\n· E3 13:42 透平出口温度 T4 随负荷同步增长（9.4，Pearson r=0.78）\n· E4 14:20 振动_垂向 其他测点异常（5.1）\n\nE3 与机组负荷同步增长（r≥0.6 判据成立），提示随负荷进入高温区后的性能边界问题；可对 E3 发起 LLM 综合根因分析。'})},
+    {k:/根因|原因|为什么|诊断/, agent:'设备运维 Agent', tools:['match_expert_rules','kb_search','llm_root_cause'], scene:'根因分析',
+      ans:()=>({t:'根因分析（规则匹配 → 知识库摘录 → LLM 综合判断）：\n命中规则：R003 热耗率偏离设计值（置信度 90%）、R002 压气机效率劣化（80%）。\n候选根因排序：\n1. 压气机叶片积垢/滤网堵塞（78%）——支持：压气机效率 -1.6pp、T2 偏低\n2. 透平通流部件磨损（54%）——支持：透平效率 -1.1pp\n3. 燃烧器喷嘴结焦（41%）\n\n处理建议（摘）：检查入口滤网压差；50~70% 负荷在线水洗；持续跟踪 T4 分散度。知识库来源：实体「压气机」、对比「在线清洗 vs 离线清洗」。'})},
+    {k:/知识|规程|词条|手册|查/, agent:'设备运维 Agent', tools:['kb_search'], scene:'知识库',
+      ans:()=>({t:'技术知识库检索到 3 条相关词条：\n· [概念] 热耗率 —— 定义、计算口径（燃料热量/发电量）、设计值 8,000 kJ/kWh\n· [实体] 压气机 —— 17 级轴流式、等熵效率设计 88%、在线水洗周期建议\n· [对比分析] 在线清洗 vs 离线清洗 —— 效果恢复幅度、执行条件与风险对比\n\n回答基于 wiki 词条检索并标注来源引用；如需我归档本次问答为新词条，请在「知识库」模块操作。'})},
+    {k:/负荷|功率|优化|调度/, agent:'运营优化 Agent', tools:['power_optimize','get_efficiency_analysis'], scene:'功率优化',
+      ans:()=>({t:'功率与热电协调建议：\n1. 当前负荷率 88.5%，低于最优区间（90~95%），热耗率还有约 0.8% 优化空间；\n2. IGV 开度有 +2% 调节余量，可在 T3 不超限（1350°C）前提下提升进气量；\n3. 热电比 0.92 略高于同类均值，若热负荷允许，可微降抽汽换取电负荷。\n\n预期合计收益：热耗率 -65 kJ/kWh（约 0.8%）。注：本系统仅做分析建议，不直接下发控制指令。'})},
+  ];
+  function bubble(cls,html){ const d=document.createElement('div'); d.className='m '+cls; d.innerHTML=html;
+    box().appendChild(d); box().scrollTop=box().scrollHeight; return d }
+  function trace(lines){ const t=document.createElement('div'); t.className='trace';
+    t.innerHTML=lines.map(l=>'<div>▸ '+l+'</div>').join(''); return t }
+  function typewrite(el,text,done){ let i=0; el.classList.add('typing');
+    const tm=setInterval(()=>{ i+=2; el.textContent=text.slice(0,i);
+      box().scrollTop=box().scrollHeight;
+      if(i>=text.length){ clearInterval(tm); el.classList.remove('typing'); done&&done() } },18);
+  }
+  function ask(text){
+    if(!text.trim())return;
+    bubble('user',UI.esc(text));
+    hist.push({role:'user',text});
+    const hit=INTENTS.find(x=>x.k.test(text));
+    const b=bubble('bot','');
+    if(!hit){
+      b.innerHTML='<div class="trace"><div>▸ 意图识别：未命中已知意图（置信度 &lt; 0.4）</div><div>▸ 兜底策略：引导用户重新描述</div></div>';
+      const p=document.createElement('div'); b.appendChild(p);
+      typewrite(p,'抱歉，我暂时无法识别这个意图。您可以换一种描述，例如：「当前能效如何？」「最近有什么异动事件？」「帮我做对标分析」。也可以点击下方快捷问题直接体验。');
+      hist.push({role:'bot',text:'（兜底提示）'}); return;
+    }
+    const steps=['意图识别：'+hit.scene+'（置信度 0.9x）','Agent 路由：'+hit.agent,
+      '工具调用：'+hit.tools.join(' , '),'结果整合：完成'];
+    b.appendChild(trace(steps));
+    const p=document.createElement('div'); b.appendChild(p);
+    const a=hit.ans(); const text2=typeof a==='string'?a:a.t;
+    setTimeout(()=>typewrite(p,text2,()=>{ if(typeof a==='object'&&a.src){
+      const s=document.createElement('div'); s.className='src'; s.textContent=a.src; b.appendChild(s); }
+      hist.push({role:'bot',text:text2});
+    }), 500);
+  }
+  /* 快捷意图 */
+  UI.el('chips').innerHTML=['当前能效如何？','最近有什么异动事件？','为什么热耗率偏高？','帮我做对标分析','查一下热耗率的词条'].map(q=>
+    '<span class="chip" data-q="'+q+'">'+q+'</span>').join('');
+  UI.el('chips').querySelectorAll('.chip').forEach(c=>c.onclick=()=>ask(c.dataset.q));
+  UI.el('chatSend').onclick=()=>{ const v=UI.el('chatInput').value; UI.el('chatInput').value=''; ask(v) };
+  UI.el('chatInput').addEventListener('keydown',e=>{ if(e.key==='Enter'){ const v=e.target.value; e.target.value=''; ask(v)} });
+  UI.el('chatFab').onclick=()=>UI.el('chat').classList.toggle('open');
+  UI.el('chatClose').onclick=()=>UI.el('chat').classList.remove('open');
+  UI.el('chatExport').onclick=()=>{
+    if(!hist.length){UI.toast('暂无对话内容');return}
+    let md='# 智能运维助手 · 对话记录\n\n导出时间：'+new Date().toLocaleString('zh-CN')+'\n\n';
+    hist.forEach(m=>{ md+=(m.role==='user'?'**用户**：':'**助手**：')+m.text+'\n\n' });
+    UI.downloadFile('对话记录.md',md,'text/markdown;charset=utf-8'); UI.toast('已导出 Markdown','ok');
+  };
+  return { ask, suggest(t){ UI.el('chatInput').value=t; UI.el('chat').classList.add('open') } };
+})();
+
+/* ---------- 导航与路由 ---------- */
+const MENUS=[
+  {id:'home',   no:'一', label:'首页', icon:'🏠'},
+  {id:'monitor',no:'二', label:'在线监测', icon:'📡', children:[
+    {id:'monitor-global',label:'全局'},
+    {id:'monitor-compressor',label:'压气机',page:'monitor-component',key:'compressor'},
+    {id:'monitor-combustion',label:'燃烧室',page:'monitor-component',key:'combustion'},
+    {id:'monitor-turbine',label:'透平',page:'monitor-component',key:'turbine'},
+    {id:'monitor-generator',label:'发电机',page:'monitor-component',key:'generator'},
+    {id:'monitor-auxiliary',label:'辅机',page:'monitor-component',key:'auxiliary'},
+  ]},
+  {id:'loss',   no:'三', label:'能效智能分析', icon:'📊', children:[
+    {id:'loss-realtime',label:'实时耗差分析'},{id:'loss-daily',label:'每日耗差'},
+    {id:'loss-history',label:'历史耗差'},{id:'loss-rootcause',label:'耗差根因分析'}]},
+  {id:'diag',   no:'四', label:'运行诊断', icon:'🩺', children:[
+    {id:'diag-supervision',label:'运行监督'},{id:'diag-alarms',label:'告警详情'},
+    {id:'diag-anomaly',label:'异动根因分析'}]},
+  {id:'health', no:'五', label:'健康评估', icon:'❤️'},
+  {id:'schedule',no:'六',label:'调度管理', icon:'🗓️'},
+  {id:'kb',     no:'七', label:'知识库', icon:'📚'},
+  {id:'admin',  no:'八', label:'模型与技能管理', icon:'🧠', admin:true, children:[
+    {id:'admin-models',label:'模型管理'},{id:'admin-skills',label:'技能管理'},{id:'admin-workflow',label:'工作流'}]},
+  {id:'ext',    no:'九', label:'扩展功能', icon:'🧩', admin:true, children:[
+    {id:'ext-import',label:'数据导入'},{id:'ext-dict',label:'数据字典'},
+    {id:'ext-history',label:'历史分析'},{id:'ext-interface',label:'接口管理'}]},
+  {id:'sys',    no:'十', label:'系统管理', icon:'⚙️', children:[
+    {id:'sys-org',label:'组织管理'},{id:'sys-user',label:'用户管理'}]},
+];
+window.PAGES=window.PAGES||{};
+const Nav=(()=>{
+  let role='admin';
+  function findRoute(hash){
+    const seg=(hash||'#/home').slice(2).split('/');
+    const menuId=seg[0]||'home', subId=seg[1];
+    const menu=MENUS.find(m=>m.id===menuId)||MENUS[0];
+    let item=menu.children? menu.children.find(c=>c.id===subId)||menu.children[0] : {id:menu.id,label:menu.label};
+    let pageId=item.page||item.id, params={};
+    if(item.key) params.key=item.key;
+    return {menu,item,pageId,params};
+  }
+  function visible(m){ return role==='admin'||!m.admin }
+  function render(){
+    UI.el('nav').innerHTML=MENUS.filter(visible).map(m=>{
+      const act=Nav.cur&&Nav.cur.menu.id===m.id?' active':'';
+      return '<div class="nav-item'+act+'" data-m="'+m.id+'"><span class="ico">'+m.icon+'</span><span class="no">'+m.no+'</span><span class="lbl">'+m.label+'</span></div>';
+    }).join('');
+    UI.el('nav').querySelectorAll('.nav-item').forEach(el=>el.onclick=()=>{
+      const m=MENUS.find(x=>x.id===el.dataset.m);
+      location.hash='#/'+m.id+(m.children?'/'+m.children[0].id:'');
+    });
+    renderSub();
+  }
+  function renderSub(){
+    const m=Nav.cur&&Nav.cur.menu;
+    const box=UI.el('subtabs');
+    if(!m||!m.children||!visible(m)){ box.innerHTML=''; box.style.display='none'; return }
+    box.style.display='flex';
+    box.innerHTML=m.children.map(c=>'<span class="st'+(Nav.cur.item.id===c.id?' active':'')+'" data-s="'+c.id+'">'+c.label+'</span>').join('');
+    box.querySelectorAll('.st').forEach(el=>el.onclick=()=>{ location.hash='#/'+m.id+'/'+el.dataset.s });
+  }
+  function goto(pageId){
+    const m=MENUS.find(mm=>mm.children&&mm.children.some(c=>(c.page||c.id)===pageId));
+    if(m){ const c=m.children.find(cc=>(cc.page||cc.id)===pageId);
+      location.hash='#/'+m.id+'/'+c.id; return }
+    const m2=MENUS.find(mm=>mm.id===pageId);
+    if(m2){ location.hash='#/'+m2.id; return }
+    UI.toast('未找到页面：'+pageId,'err');
+  }
+  function route(){
+    const r=findRoute(location.hash);
+    if(r.menu.admin&&role!=='admin'){ UI.toast('当前角色无权访问该菜单','err'); location.hash='#/home'; return }
+    Nav.cur=r;
+    UI._clearPage();
+    UI.el('crumbMenu').textContent=r.menu.label;
+    const page=PAGES[r.pageId];
+    UI.el('crumbPage').textContent=page? (r.item.label||page.title) : '建设中';
+    document.title=page? page.title+' · 燃气轮机智能运维系统' : '燃气轮机智能运维系统 · Demo';
+    const mount=UI.el('page-mount');
+    mount.innerHTML='';
+    render();
+    if(page){ try{ page.render(mount,r.params) }catch(e){
+      mount.innerHTML='<div class="card"><div class="card-t">页面渲染异常</div><div class="note mt">'+UI.esc(e.message)+'</div></div>';
+      console.error(e); } }
+    else{ mount.innerHTML='<div class="card c" style="padding:60px"><div style="font-size:34px">🚧</div><div class="card-t mt">功能建设中</div>'+
+      '<div class="note mt">该模块尚未注册（demo 兜底页）· 目标 pageId: <b>'+UI.esc(r.pageId)+'</b></div>'+
+      '<div class="note mt">已注册页面（'+Object.keys(window.PAGES).length+'）: '+(Object.keys(window.PAGES).sort().join(', ')||'（无）')+'</div>'+
+      (window.__err&&window.__err.length?'<div class="note mt" style="color:var(--crit)">捕获错误: '+window.__err.map(UI.esc).join(' ｜ ')+'</div>':'')+'</div>'; }
+    UI.el('alarmPop').classList.remove('open');
+  }
+  UI.el('roleSel').onchange=e=>{
+    role=e.target.value;
+    UI.el('userAva').textContent=role==='admin'?'A':role==='engineer'?'E':'V';
+    UI.toast('已切换角色：'+e.target.value+'（非管理员不可见 模型与技能管理 / 扩展功能）','ok');
+    route();
+  };
+  window.addEventListener('hashchange',route);
+  return { route, goto, get role(){return role}, cur:null };
+})();
+
+/* ---------- 启动 ---------- */
+if(!window.echarts) document.body.insertAdjacentHTML('beforeend','<div style="position:fixed;top:64px;left:50%;transform:translateX(-50%);z-index:300" class="toast err">ECharts 加载失败（离线环境），图表区域将为空，其余功能不受影响</div>');
+// 页面模块注册在后续 <script> 块中，待全部解析完成后再首次路由
+console.log('[demo] v2.3 · 首页=meta2d 对齐版（IIFE 闭合修复）');
+function demoBoot(){ console.log('[demo] PAGES:',Object.keys(window.PAGES).sort().join(', ')); Nav.route(); }
+if(document.readyState==='loading') window.addEventListener('DOMContentLoaded',demoBoot);
+else demoBoot();
+// 自愈：万一路由时页面模块尚未注册，load 后内容区仍为空则补一次路由
+window.addEventListener('load',()=>{ const m=UI.el('page-mount'); if(m&&!m.childElementCount){ console.warn('[demo] 兜底重路由'); Nav.route(); } });
+</script>
+
+<script>
+/* ============ 页面：首页（结构与 frontend/src/views/HomePage.vue 对齐） ============ */
+(function(){
+/* 示意图布局/配色/测点：与 components/meta2d/config.ts 完全一致 */
+const SCHEM={
+  compressor:{label:'压气机',sub:'Compressor',x:40,y:50,w:160,h:110,fill:'#e6f7ff',stroke:'#409eff',
+    params:[['T1','进口温度 T1','°C',10,40],['P1','进口压力 P1','MPa',0.09,0.11],
+      ['T2','出口温度 T2','°C',350,480],['P2','出口压力 P2','MPa',1.2,2.0],
+      ['AF','空气流量','kg/s',450,750]]},
+  combustion:{label:'燃烧室',sub:'Combustor',x:280,y:40,w:180,h:130,fill:'#fff7e6',stroke:'#e6a23c',
+    params:[['T3','透平进口温度 T3','°C',1000,1400],['P3','出口压力 P3','MPa',1.2,1.9],
+      ['GF','天然气流量','万Nm³/h',4.0,6.5],['O2','排烟含氧量','%',10,18],['CO','CO 排放','ppm',0,50]]},
+  turbine:{label:'透平',sub:'Turbine',x:540,y:50,w:160,h:110,fill:'#fef0f0',stroke:'#f56c6c',
+    params:[['T4','出口温度 T4','°C',480,600],['P4','出口压力 P4','MPa',0.08,0.12]]},
+  generator:{label:'发电机',sub:'Generator',x:780,y:50,w:140,h:110,fill:'#f0f9eb',stroke:'#67c23a',
+    params:[['PW','有功功率','MW',150,230]]},
+};
+const CONNS=[
+  ['compressor','combustion','压缩空气','#409eff','blue'],
+  ['combustion','turbine','高温燃气','#f56c6c','red'],
+  ['turbine','generator','机械功','#67c23a','green'],
+];
+/* 状态判定与 GasTurbineCanvas.getComponentStatus 同口径：范围外 warning，超 15% 裕度 alarm */
+function compStatus(id){
+  const c=SCHEM[id];
+  for(const [k,,,lo,hi] of c.params){
+    const v=MOCK.value(k);
+    const margin=(hi-lo)*0.15;
+    if(v<lo-margin||v>hi+margin)return 'alarm';
+    if(v<lo||v>hi)return 'warning';
+  }
+  return 'normal';
+}
+function schematicSVG(){
+  let s='<svg viewBox="0 0 960 220" style="width:100%;max-width:960px;height:auto;display:block;margin:0 auto">'+
+  '<defs>'+['blue:#409eff','red:#f56c6c','green:#67c23a'].map(n=>{
+    const [nm,col]=n.split(':');
+    return '<marker id="hw-arw-'+nm+'" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><polygon points="0 0, 10 3.5, 0 7" fill="'+col+'"/></marker>';
+  }).join('')+'</defs>';
+  CONNS.forEach(([f,t,label,color,arw])=>{
+    const F=SCHEM[f],T=SCHEM[t];
+    const x1=F.x+F.w,y1=F.y+F.h/2,x2=T.x,y2=T.y+T.h/2,lx=F.x+F.w+(T.x-F.x-F.w)/2;
+    s+='<line x1="'+x1+'" y1="'+y1+'" x2="'+x2+'" y2="'+y2+'" stroke="'+color+'" stroke-width="3" stroke-dasharray="10 6" marker-end="url(#hw-arw-'+arw+')" class="hw-flow"/>'+
+    '<text x="'+lx+'" y="28" text-anchor="middle" fill="'+color+'" font-size="11" font-weight="500">'+label+'</text>';
+  });
+  for(const id in SCHEM){
+    const c=SCHEM[id], st=compStatus(id);
+    const fill=st==='normal'?c.fill:(st==='alarm'?'#fef0f0':'#fdf6ec');
+    const stroke=st==='normal'?c.stroke:(st==='alarm'?'#f56c6c':'#e6a23c');
+    s+='<g class="hw-comp" data-comp="'+id+'">'+
+    '<rect x="'+c.x+'" y="'+c.y+'" width="'+c.w+'" height="'+c.h+'" rx="12" fill="'+fill+'" stroke="'+stroke+'" stroke-width="2"/>'+
+    (st!=='normal'?'<circle cx="'+(c.x+c.w-14)+'" cy="'+(c.y+14)+'" r="5" fill="'+(st==='alarm'?'#f56c6c':'#e6a23c')+'" class="hw-dot"/>':'')+
+    '<text x="'+(c.x+c.w/2)+'" y="'+(c.y+c.h/2-8)+'" text-anchor="middle" fill="'+stroke+'" font-size="14" font-weight="600">'+c.label+'</text>'+
+    '<text x="'+(c.x+c.w/2)+'" y="'+(c.y+c.h/2+10)+'" text-anchor="middle" fill="#909399" font-size="11">'+c.sub+'</text></g>';
+  }
+  return s+'</svg>';
+}
+Object.assign(PAGES,{
+  home:{ title:'首页', render(mount){
+    /* 指标卡：icon / 颜色 / delta 口径与 HomePage.vue metrics 一致（功率-210、T4-550、流量-5.0、负荷率=功率/220） */
+    const METRICS=[
+      {k:'PW',label:'发电功率',unit:'MW',icon:'⚡',color:'#409eff',base:210,frac:false},
+      {k:'T4',label:'排气温度',unit:'°C',icon:'🌡',color:'#f56c6c',base:550,frac:false},
+      {k:'GF',label:'燃料流量',unit:'万Nm³/h',icon:'🔥',color:'#e6a23c',base:5.0,frac:false},
+      {k:'PW',label:'负荷率',unit:'%',icon:'📊',color:'#67c23a',base:220,frac:true},
+    ];
+    mount.innerHTML=
+    '<div class="g4" id="hm-metrics"></div>'+
+    '<div class="card mt"><div class="card-h"><div class="card-t">燃机机组示意图</div>'+
+    '<div class="row"><span class="note" id="hm-src-lb" style="margin-right:8px">Real数据</span><span class="switch" id="hm-mock" title="Mock数据 / Real数据 切换"></span>'+
+    '<span class="note" style="margin-left:14px">点击组件查看详情</span></div></div>'+
+    '<div id="hm-schem">'+schematicSVG()+'</div></div>'+
+    '<div class="g2 mt" style="grid-template-columns:2fr 3fr">'+
+      '<div class="card"><div class="card-t mb">快捷操作</div><div id="hm-triggers" style="display:flex;flex-direction:column;gap:10px"></div></div>'+
+      '<div class="g2">'+
+        '<div class="card"><div class="card-h"><div class="card-t">最近预警</div><a href="javascript:;" data-go="diag-alarms">查看全部</a></div><div id="hm-warn"></div></div>'+
+        '<div class="card"><div class="card-h"><div class="card-t">执行日志</div></div><div id="hm-logs"></div></div>'+
+      '</div></div>';
+    /* —— 指标卡（实时刷新） —— */
+    function drawMetrics(){
+      UI.el('hm-metrics').innerHTML=METRICS.map(m=>{
+        const raw=MOCK.value(m.k);
+        const v=m.frac? Math.round(raw/220*1000)/10 : raw;
+        const d=m.frac? Math.round((raw/220-1)*100)/1 : +(raw-m.base).toFixed(1);
+        const up=d>=0;
+        return '<div class="card"><div class="row" style="gap:8px"><span style="font-size:17px">'+m.icon+'</span><span class="note">'+m.label+'</span></div>'+
+        '<div class="row" style="align-items:baseline;gap:5px;margin-top:6px"><span class="num" style="font-size:27px;font-weight:700;line-height:1.2;color:'+m.color+'">'+v.toFixed(1)+'</span>'+
+        '<span class="note">'+m.unit+'</span></div>'+
+        '<div class="note" style="margin-top:4px;color:'+(up?'#67c23a':'#f56c6c')+'">'+(up?'↑':'↓')+' '+Math.abs(d).toFixed(1)+' '+m.unit+'</div></div>';
+      }).join('');
+    }
+    drawMetrics(); UI.every(3000,drawMetrics);
+    /* —— 示意图（状态随数值刷新，点击开部件抽屉） —— */
+    function bindSchem(){
+      UI.el('hm-schem').querySelectorAll('.hw-comp').forEach(g=>g.onclick=()=>openComp(g.dataset.comp));
+    }
+    bindSchem();
+    UI.every(5000,()=>{ const b=UI.el('hm-schem'); if(!b)return; b.innerHTML=schematicSVG(); bindSchem(); });
+    /* —— 部件详情抽屉（与 ComponentDetailDrawer 对齐：实时参数 / 关联预警 / 快捷操作） —— */
+    function openComp(id){
+      const c=SCHEM[id]; if(!c)return;
+      const rows=c.params.map(p=>{
+        const [k,label,unit,lo,hi]=p;
+        const v=MOCK.value(k); const out=v<lo||v>hi;
+        return '<div class="mb" style="border:1px solid var(--grid);border-radius:7px;overflow:hidden">'+
+        '<div class="row" style="justify-content:space-between;padding:7px 10px;background:#fafafa"><span class="note">'+label+'</span>'+
+        '<span><b class="num" style="color:'+(out?'#f56c6c':'#191919')+'">'+(v!=null?v.toFixed(1):'--')+'</b> <span class="note">'+unit+'</span> '+
+        (out?'<span class="tag crit" style="margin-left:4px">偏离</span>':'')+'</span></div>'+
+        '<div class="note" style="padding:3px 10px;font-size:11px">正常范围 '+lo+' ~ '+hi+'</div></div>';
+      }).join('');
+      const nrm=s=>s.replace(/\s+/g,'');
+      const related=AlarmBus.list().filter(a=> a.t.includes(c.label)||c.params.some(p=>a.t.replace(/\s+/g,'').includes(nrm(byK[p[0]].name)))).slice(0,4);
+      UI.drawer(true,c.label+' / '+c.sub,
+        '<div class="card-t mb" style="font-size:13.5px">实时参数</div>'+rows+
+        (related.length?'<div class="card-t mb mt" style="font-size:13.5px">关联预警</div>'+
+          related.map(a=>'<div class="hm-row" style="cursor:default"><span class="hm-lv" style="background:'+({'严重':'#f56c6c','预警':'#e6a23c','提示':'#409eff'}[a.lv]||'#909399')+'">'+a.lv+'</span><span class="hm-wtxt">'+UI.esc(a.t)+'</span></div>').join(''):'')+
+        '<div class="card-t mb mt" style="font-size:13.5px">快捷操作</div><div class="row">'+
+        '<button class="btn pri sm" data-nav="monitor-global">能效分析</button>'+
+        '<button class="btn sm" data-nav="loss-realtime" style="color:#e6a23c;border-color:rgba(230,162,60,.5)">耗差分析</button>'+
+        '<button class="btn sm" data-nav="loss-rootcause" style="color:#f56c6c;border-color:rgba(245,108,108,.5)">根因诊断</button></div>');
+      UI.el('drawerB').querySelectorAll('[data-nav]').forEach(b=>b.onclick=()=>{ UI.drawer(false); Nav.goto(b.dataset.nav); });
+    }
+    /* —— Mock / Real 数据源切换 —— */
+    UI.el('hm-mock').onclick=()=>{
+      const sw=UI.el('hm-mock'); const on=sw.classList.toggle('on');
+      sw.style.background=on?'#e6a23c':'';
+      UI.el('hm-src-lb').textContent=on?'Mock数据':'Real数据';
+      UI.toast(on?'已切换至 Mock 数据':'已切换至 Real 数据（时序库，demo 为模拟回放）','ok');
+    };
+    /* —— 快捷操作（能效/耗差 → 完成后跳分析页；对标 → 结果弹窗） —— */
+    const TRIGGERS=[
+      {id:'eff',txt:'📈 执行能效分析',style:'background:#409eff;border-color:#409eff;color:#fff'},
+      {id:'loss',txt:'📊 执行耗差分析',style:'background:#e6a23c;border-color:#e6a23c;color:#fff'},
+      {id:'bench',txt:'🔧 执行对标分析',style:'background:#67c23a;border-color:#67c23a;color:#fff'},
+    ];
+    UI.el('hm-triggers').innerHTML=TRIGGERS.map(t=>'<button class="btn" data-tr="'+t.id+'" style="justify-content:center;'+t.style+'">'+t.txt+'</button>').join('');
+    UI.el('hm-triggers').querySelectorAll('[data-tr]').forEach(b=>b.onclick=()=>{
+      const orig=b.textContent; b.textContent='执行中…'; b.disabled=true; b.style.opacity=.75;
+      setTimeout(()=>{
+        b.textContent=orig; b.disabled=false; b.style.opacity=1;
+        if(b.dataset.tr==='eff'){ UI.toast('能效分析完成','ok'); Nav.goto('monitor-global'); }
+        else if(b.dataset.tr==='loss'){ UI.toast('耗差分析完成','ok'); Nav.goto('loss-realtime'); }
+        else { UI.toast('对标分析完成','ok'); openBench(); }
+      },900);
+    });
+    /* —— 对标分析结果弹窗（原运营优化页能力并入首页，结构同 HomePage.vue dialog） —— */
+    function openBench(){
+      const rows=BENCH.rows.map(r=>({ind:r.ind,a:r.a,b:r.b,u:r.u,better:r.better,gap:+(r.a-r.b).toFixed(2)}));
+      const isGood=r=>r.better<0? r.gap<0 : r.gap>0;
+      const strengths=rows.filter(isGood);
+      const weaknesses=rows.filter(r=>!isGood(r)).sort((x,y)=>Math.abs(y.gap)-Math.abs(x.gap)).slice(0,3);
+      const tbl=(list,color)=>UI.tbl([{t:'指标',k:'ind'},{t:'本机组',f:r=>r.a+(r.u?' '+r.u:''),cls:'num'},
+        {t:'同类均值',f:r=>r.b+(r.u?' '+r.u:''),cls:'num'},
+        {t:'差距',f:r=>'<b style="color:'+color+'">'+(r.gap>0?'+':'')+r.gap+'</b>',cls:'num'}],list);
+      UI.modal(true,'对标分析结果',
+        '<div class="note mb">对标组: '+BENCH.peer+' | 周期: '+BENCH.period+'</div>'+
+        '<div id="bm-chart" style="height:320px"></div>'+
+        '<div class="g2 mt"><div><div class="card-t mb" style="font-size:13.5px">领先指标</div>'+tbl(strengths,'#67c23a')+'</div>'+
+        '<div><div class="card-t mb" style="font-size:13.5px">落后指标</div>'+tbl(weaknesses,'#f56c6c')+'</div></div>',860);
+      UI.chart(UI.el('bm-chart'),{
+        legend:{top:0,data:['本机组','同类均值'],textStyle:{color:C.ink2,fontSize:11}},
+        grid:{left:110,right:30,top:36,bottom:24},
+        xAxis:{type:'value',splitLine:{lineStyle:{color:C.grid}}},
+        yAxis:{type:'category',data:rows.map(r=>r.ind),axisLine:{lineStyle:{color:C.axis}},axisLabel:{fontSize:11,color:C.ink2}},
+        tooltip:{trigger:'axis'},
+        series:[
+          {name:'本机组',type:'bar',data:rows.map(r=>r.a),itemStyle:{color:'#409eff'},barMaxWidth:13},
+          {name:'同类均值',type:'bar',data:rows.map(r=>r.b),itemStyle:{color:'#909399'},barMaxWidth:13}]});
+    }
+    /* —— 最近预警 / 执行日志（warning-item / log-item 同款行样式） —— */
+    function drawSide(){
+      const WCOL={'严重':'#f56c6c','预警':'#e6a23c','提示':'#409eff'};
+      const wl=AlarmBus.list().slice(0,5);
+      UI.el('hm-warn').innerHTML= wl.length? wl.map(a=>'<div class="hm-row">'+
+        '<span class="hm-lv" style="background:'+(WCOL[a.lv]||'#909399')+'">'+a.lv+'</span>'+
+        '<span class="hm-wtxt">'+UI.esc(a.t)+'</span></div>').join('') : '<div class="note c" style="padding:16px 0">暂无预警</div>';
+      UI.el('hm-warn').querySelectorAll('.hm-row').forEach(el=>el.onclick=()=>Nav.goto('diag-alarms'));
+      UI.el('hm-logs').innerHTML=RUNS.slice(0,8).map(r=>'<div class="hm-row" style="cursor:default">'+
+        '<span class="tag ok">'+r[4]+'</span><span class="hm-wtxt">'+r[1]+'</span>'+
+        '<span class="note" style="flex:none">'+(r[0].split(' ')[1]||r[0])+'</span></div>').join('');
+    }
+    drawSide(); UI.every(5000,drawSide);
+    mount.querySelectorAll('[data-go]').forEach(a=>a.onclick=()=>Nav.goto(a.dataset.go));
+  }},
+});
+
+})();
+
+/* ============ 页面：在线监测 - 全局 ============ */
+(function(){
+  const flagged={};
+  Object.assign(PAGES,{
+    'monitor-global':{ title:'在线监测 · 全局', render(mount){
+      const cfgData=[
+        {key:'compressor',emoji:'🌀',ind:'压气机效率',th:1.0},
+        {key:'combustion',emoji:'🔥',ind:'燃烧效率',th:0.5},
+        {key:'turbine',emoji:'⚙️',ind:'透平效率',th:1.0},
+        {key:'generator',emoji:'⚡',ind:null,th:0},
+      ];
+      mount.innerHTML=
+      '<div class="card"><div class="card-h"><div><div class="card-t">SCADA 组态图</div><div class="card-sub">四大部件效率指标面板 · 偏差超阈值自动高亮 · 点击进入部件详情</div></div>'+
+      '<span class="note">采样周期 1s · 数据源：时序库（demo 为模拟）</span></div><div class="cfg" id="cfg"></div></div>'+
+      '<div class="card mt"><div class="card-h"><div class="card-t">SCADA 原始监测值</div><span class="note">29 项 · 每 3s 刷新 · <span style="color:var(--crit)">红框</span> = 超出正常范围</span></div>'+
+      '<div class="pgrid" id="pgrid"></div></div>'+
+      '<div class="g32 mt">'+
+        '<div class="card"><div class="card-h"><div class="card-t">热耗率趋势（24h）</div><span class="tag info">单序列 · 设计 8,000 kJ/kWh</span></div>'+
+        '<div id="hr-trend" class="chart" style="height:240px"></div></div>'+
+        '<div class="card"><div class="card-h"><div class="card-t">优化建议</div></div><div id="hr-sug"></div></div>'+
+      '</div>'+
+      '<div class="card mt"><div class="card-h"><div class="card-t">三大综合指标</div><span class="note">与设计值对比</span></div>'+
+      '<div class="g3" id="kpi3"></div>'+
+      '<div class="mt"><div class="note mb">计算参数（实时）</div><div id="calc-tbl"></div></div></div>';
+      // 组态图
+      const cfg=UI.el('cfg');
+      cfg.innerHTML=cfgData.map((c,i)=>{
+        let rowsHtml;
+        if(c.ind){ const it=INDICATORS.find(x=>x.n===c.ind); const dev=+(it.v-it.d).toFixed(1);
+          const bad=dev<-c.th; const warn=!bad&&dev<0;
+          const lv=bad?'严重':(warn?'预警':'正常');
+          rowsHtml='<div class="brow"><span>当前</span><b class="num">'+it.v+'%</b></div>'+
+          '<div class="brow"><span>设计</span><span class="num">'+it.d+'%</span></div>'+
+          '<div class="brow"><span>偏差率</span>'+UI.tag(lv,(dev>0?'+':'')+dev+'pp')+'</div>';
+        } else {
+          rowsHtml='<div class="brow"><span>有功功率</span><b class="num" id="cfg-pw">—</b></div>'+
+          '<div class="brow"><span>额定</span><span class="num">230 MW</span></div>'+
+          '<div class="brow"><span>负荷率</span>'+UI.tag('优','85.4%')+'</div>';
+        }
+        const arrow=i<3?'<div class="flowline">➜</div>':'';
+        return '<div class="blk" data-key="'+c.key+'"><div class="fig" style="font-size:30px">'+c.emoji+'</div>'+
+        '<div class="bt">'+COMPS[c.key].t+'</div>'+rowsHtml+'</div>'+arrow;
+      }).join('');
+      cfg.querySelectorAll('.blk').forEach(b=>b.onclick=()=>Nav.goto(b.dataset.key==='generator'?'monitor-generator':('monitor-'+b.dataset.key)));
+      // 测点网格
+      const grid=UI.el('pgrid');
+      const cellRefs={};
+      grid.innerHTML=PARAMS.map(p=>'<div class="pcell" id="pc-'+p.k+'"><div class="pn">'+p.name+'</div>'+
+        '<div class="pv"><span id="pv-'+p.k+'">—</span><small>'+p.unit+'</small></div>'+
+        '<div class="pr">'+p.lo+' ~ '+p.hi+'</div></div>').join('');
+      PARAMS.forEach(p=>cellRefs[p.k]={cell:UI.el('pc-'+p.k),v:UI.el('pv-'+p.k)});
+      function refreshGrid(){
+        PARAMS.forEach(p=>{
+          const v=MOCK.value(p.k), r=cellRefs[p.k], over=MOCK.over(p.k);
+          r.v.textContent=UI.fmt(v,p.d);
+          r.cell.classList.toggle('over',over);
+        });
+        const pw=UI.el('cfg-pw'); if(pw)pw.textContent=UI.fmt(MOCK.value('PW'),1)+' MW';
+        // 越限告警（一次）
+        PARAMS.forEach(p=>{ if(MOCK.over(p.k)&&!flagged[p.k]){ flagged[p.k]=1;
+          AlarmBus.push({source:'在线监测',level:p.k==='VY'||p.k==='T4'?'严重':'预警',
+            title:p.name+' 超出正常范围（当前 '+UI.fmt(MOCK.value(p.k),p.d)+' '+p.unit+'）',pageId:'monitor-'+(p.sub==='透平'?'turbine':p.sub==='压气机'?'compressor':p.sub==='燃烧室'?'combustion':'auxiliary')}) } });
+      }
+      refreshGrid(); UI.every(3000,refreshGrid);
+      // 热耗率趋势
+      const r=rngOf(seedOf('hr'+new Date().getHours()));
+      const hrs=[]; for(let i=23;i>=0;i--){ const d=new Date(Date.now()-i*3600e3);
+        hrs.push(d.getHours()+':00') }
+      const vals=hrs.map((_,i)=>{ const base=8247+Math.sin(i/24*Math.PI*2-1.2)*70+(r()-0.5)*60; return Math.round(base) });
+      UI.chart(UI.el('hr-trend'),{ grid:{left:70,right:24,top:14,bottom:26},
+        tooltip:{trigger:'axis',axisPointer:{type:'line'}},
+        xAxis:{type:'category',data:hrs,axisLine:{lineStyle:{color:C.axis}},axisLabel:{color:C.ink2,fontSize:11}},
+        yAxis:{type:'value',min:7900,max:8500,name:'kJ/kWh',nameTextStyle:{color:C.ink3,fontSize:11},
+          splitLine:{lineStyle:{color:C.grid}},axisLabel:{color:C.ink2,fontSize:11,formatter:v=>UI.fmt(v,0)}},
+        series:[
+          {name:'热耗率',type:'line',data:vals,itemStyle:{color:'#257de0'},
+           areaStyle:{color:'rgba(37,125,224,.10)'},
+           markLine:{symbol:'none',lineStyle:{color:'#dc3c3d',type:'dashed'},label:{color:'#a52526',fontSize:11,formatter:'设计值 8,000'},
+             data:[{yAxis:8000}]}}]});
+      // 优化建议
+      UI.el('hr-sug').innerHTML=[
+        ['当前负荷率偏低（88.5%），建议提升至 90% 以上以改善热耗率','预期 -65 kJ/kWh','#257de0'],
+        ['压气机效率下降约 1.6pp，建议检查压气机叶片积垢情况','预期 -48 kJ/kWh','#f47230'],
+        ['排气温度偏高，关注燃烧器状态和燃气品质','跟踪观察','#00b894'],
+      ].map(([t,e,c])=>'<div class="mb" style="padding:10px;border:1px solid var(--grid);border-radius:8px">'+
+        '<div>'+t+'</div><div class="row mt" style="justify-content:space-between"><b style="color:'+c+'">'+e+'</b>'+
+        '<button class="btn sm" data-chat="'+t+'">💬 解读</button></div></div>').join('');
+      mount.querySelectorAll('[data-chat]').forEach(b=>b.onclick=()=>ChatBus.ask(b.dataset.chat));
+      // 三大综合指标
+      const kpi=[INDICATORS.find(x=>x.n==='热耗率'),INDICATORS.find(x=>x.n==='发电效率'),INDICATORS.find(x=>x.n==='联合循环效率')];
+      UI.el('kpi3').innerHTML=kpi.map(it=>{
+        const dev=it.v-it.d; const bad=it.dir<0? dev>0: dev<0;
+        return '<div class="card stat kpi" style="box-shadow:none;border:1px solid var(--grid)">'+
+        '<div class="lb">'+it.n+'</div><div class="v">'+UI.fmt(it.v,it.dd)+'<small>'+it.u+'</small></div>'+
+        '<div class="row">'+UI.tag(bad?'劣':'优',(dev>0?'+':'')+dev.toFixed(it.dd)+' vs 设计')+
+        '<span class="note">最优 '+UI.fmt(it.best,it.dd)+'</span></div></div>';
+      }).join('');
+      const calc=[['天然气瞬时流量','GF','万Nm³/h'],['天然气低位热值','LHV','MJ/Nm³'],['发电机有功功率','PW','MW'],['汽机发电功率','SPW','MW']];
+      const calcTbl=UI.el('calc-tbl');
+      const renderCalc=()=>calcTbl.innerHTML=UI.tbl([{t:'参数',f:r=>r[0]},{t:'实时值',f:r=>UI.fmt(MOCK.value(r[1]),byK[r[1]].d)+' '+r[2],cls:'num'},
+        {t:'说明',f:r=>({0:'发电气耗 = 流量/功率',1:'热值：定期化验（1天）',2:'燃机出力',3:'汽机出力（联合循环）'})[calc.indexOf(r)]||''}],calc);
+      renderCalc(); UI.every(3000,renderCalc);
+    }},
+  });
+})();
+
+/* ============ 页面：在线监测 - 部件详情（压气机/燃烧室/透平/发电机/辅机 共用） ============ */
+(function(){
+  Object.assign(PAGES,{
+    'monitor-component':{ title:'部件监测', render(mount,params){
+      const key=(params&&params.key)||'compressor';
+      const c=COMPS[key];
+      const list=PARAMS.filter(p=>c.subs.includes(p.sub));
+      const ind=c.ind?INDICATORS.find(x=>x.n===c.ind):null;
+      const emojiMap={compressor:'🌀',combustion:'🔥',turbine:'⚙️',generator:'⚡',auxiliary:'🛠️'};
+      mount.innerHTML=
+      '<div class="g32"><div class="card">'+
+        (key==='auxiliary'
+          ? '<div class="card-h"><div><div class="card-t">辅助系统分组</div><div class="card-sub">汽机 / 余热锅炉 / 振动</div></div></div>'+
+            '<div class="g3">'+[['汽轮发电','🚂','汽机'],['余热锅炉','🏭','余热锅炉'],['轴系振动','📐','辅助']]
+            .map(([t,e,sub])=>'<div class="card" style="box-shadow:none;border:1px solid var(--grid);padding:12px">'+
+            '<div style="font-size:24px">'+e+'</div><b>'+t+'</b><div class="note">'+list.filter(p=>p.sub===sub).length+' 个测点</div></div>').join('')+'</div>'
+          : '<div class="card-h"><div><div class="card-t">'+c.t+' <span class="note">'+c.en+'</span></div><div class="card-sub">部件示意 + 效率指标</div></div></div>'+
+            '<div style="display:flex;align-items:center;gap:20px"><div style="font-size:52px">'+emojiMap[key]+'</div>'+
+            (ind? '<div><div class="note">'+ind.n+'</div><div class="num" style="font-size:26px;font-weight:700">'+ind.v+'<small style="font-size:12px;color:#9c9c9c">%</small></div>'+
+            '<div class="row">'+UI.tag(ind.v<ind.d?'劣':'优',(ind.v-ind.d>0?'+':'')+(ind.v-ind.d).toFixed(1)+'pp vs 设计 '+ind.d+'%')+
+            '<span class="note">最优 '+ind.best+'%</span></div></div>' : '<div class="note">该部件无综合效率指标（见测点实时值）</div>')+
+            '</div>')+
+      '</div>'+
+      '<div class="card"><div class="card-h"><div class="card-t">测点趋势</div><span class="note">勾选 ≤4 个测点 · 5s 刷新</span></div>'+
+      '<div class="row mb" style="flex-wrap:wrap;gap:6px" id="trend-checks"></div>'+
+      '<div id="trend-chart" class="chart" style="height:230px"></div></div></div>'+
+      '<div class="card mt"><div class="card-h"><div class="card-t">'+c.t+'测点实时值</div><span class="note">'+list.length+' 个测点 · 每 3s 刷新</span></div>'+
+      '<div class="pgrid" id="cgrid"></div></div>';
+      // 趋势
+      const checks=UI.el('trend-checks');
+      const sel=new Set(c.trend);
+      function renderChecks(){
+        checks.innerHTML=list.map(p=>'<label class="chip" style="user-select:none;cursor:pointer">'+
+          '<input type="checkbox" data-k="'+p.k+'" '+(sel.has(p.k)?'checked':'')+' style="vertical-align:-2px;margin-right:4px">'+p.name+'</label>').join('');
+        checks.querySelectorAll('input').forEach(cb=>cb.onchange=()=>{
+          if(cb.checked){ if(sel.size>=4){ cb.checked=false; UI.toast('最多同时勾选 4 个测点（保持图例可读）','warn'); return } sel.add(cb.dataset.k) }
+          else sel.delete(cb.dataset.k);
+          draw();
+        });
+      }
+      let chart=null;
+      function draw(){
+        const keys=[...sel]; if(!keys.length){ if(chart){chart.clear();chart=null} return }
+        const n=60, step=5;
+        const series=keys.map((k,i)=>{
+          const pts=MOCK.series(k,n,step);
+          return {name:byK[k].name,type:'line',data:pts.map(p=>p.v),itemStyle:{color:C.S[i%C.S.length]},
+            lineStyle:{width:2},symbolSize:0,endLabel:{show:true,formatter:p=>byK[keys[i]].unit,fontSize:10,color:C.ink3}};
+        });
+        const opt={ grid:{left:64,right:60,top:14,bottom:24},
+          tooltip:{trigger:'axis',axisPointer:{type:'line'}},
+          legend:{top:0,right:0,itemWidth:14,textStyle:{color:C.ink2,fontSize:11}},
+          xAxis:{type:'category',data:[], axisLine:{lineStyle:{color:C.axis}},
+            axisLabel:{color:C.ink2,fontSize:10,formatter:v=>{const d=new Date(+v);return d.toTimeString().slice(0,5)}}},
+          yAxis:{type:'value',scale:true,splitLine:{lineStyle:{color:C.grid}},axisLabel:{color:C.ink2,fontSize:10}},
+          series };
+        opt.xAxis.data=MOCK.series(keys[0],n,step).map(p=>+p.t);
+        if(chart){ chart.setOption(opt,true) } else { chart=UI.chart(UI.el('trend-chart'),opt) }
+      }
+      renderChecks(); draw(); UI.every(5000,draw);
+      // 测点网格
+      const grid=UI.el('cgrid');
+      grid.innerHTML=list.map(p=>'<div class="pcell" id="cc-'+p.k+'"><div class="pn">'+p.name+' <span class="note">'+p.id+'</span></div>'+
+        '<div class="pv"><span id="cv-'+p.k+'">—</span><small>'+p.unit+'</small></div>'+
+        '<div class="pr">'+p.lo+' ~ '+p.hi+(p.overNote?'':'')+'</div></div>').join('');
+      const refs={}; list.forEach(p=>refs[p.k]={cell:UI.el('cc-'+p.k),v:UI.el('cv-'+p.k)});
+      const flagged2={};
+      function refresh(){
+        list.forEach(p=>{ const over=MOCK.over(p.k);
+          refs[p.k].v.textContent=UI.fmt(MOCK.value(p.k),p.d);
+          refs[p.k].cell.classList.toggle('over',over);
+          if(over&&!flagged2[p.k]){ flagged2[p.k]=1;
+            AlarmBus.push({source:'在线监测',level:'预警',title:c.t+'测点越限：'+p.name,pageId:'monitor-'+key}) }
+        });
+      }
+      refresh(); UI.every(3000,refresh);
+    }},
+  });
+})();
+</script>
+<script>
+/* ============ 页面：能效智能分析 ============ */
+(function(){
+/* 瀑布图通用：透明基座 + 发散色（红=劣化增耗，蓝=改善降耗） */
+function waterfall(el){
+  const names=WATERFALL.map(w=>w.n); names.unshift('基准 8,000'); names.push('实际 8,247');
+  const bases=[]; let acc=0;
+  WATERFALL.forEach(w=>{ bases.push(acc); acc+=w.v });
+  const baseData=[0], baseArr=bases; baseData.push(...baseArr);
+  const valData=WATERFALL.map(w=>w.v); valData.unshift(8000); valData.push(247);
+  const totalBase=[0,0,0,0,0,0,0,0,0]; // 首末项直接画
+  const colors=['#9c9c9c',...WATERFALL.map(w=>w.v>=0?'#dc3c3d':'#257de0'),'#9c9c9c'];
+  UI.chart(el,{
+    grid:{left:80,right:20,top:16,bottom:30},
+    tooltip:{trigger:'axis',formatter:p=>{ const it=p[0];
+      return it.name+'<br/>'+(it.seriesName==='val'? (it.value>=0?'+':'')+it.value : '累计 '+it.value)+' kJ/kWh' }},
+    xAxis:{type:'category',data:names,axisLabel:{color:C.ink2,fontSize:11,interval:0,rotate:24},axisLine:{lineStyle:{color:C.axis}}},
+    yAxis:{type:'value',name:'kJ/kWh',nameTextStyle:{color:C.ink3,fontSize:11},splitLine:{lineStyle:{color:C.grid}},
+      axisLabel:{color:C.ink2,fontSize:11,formatter:v=>UI.fmt(v,0)}},
+    series:[
+      {name:'base',type:'bar',stack:'w',itemStyle:{color:'rgba(0,0,0,0)'},emphasis:{itemStyle:{color:'rgba(0,0,0,0)'}},
+        data:valData.map((v,i)=>{ if(i===0||i===valData.length-1)return 0; return Math.min(baseData[i],baseData[i]+v) })},
+      {name:'val',type:'bar',stack:'w',data:valData.map((v,i)=>({ value:i===0||i===valData.length-1?v:v,
+        itemStyle:{color:colors[i],borderRadius:4} })),
+        label:{show:true,position:'top',fontSize:11,color:C.ink2,
+          formatter:p=>{ if(p.dataIndex===0||p.dataIndex===valData.length-1)return UI.fmt(p.value,0);
+            const w=WATERFALL[p.dataIndex-1]; return (w.v>=0?'+':'')+w.v }}}]});
+}
+Object.assign(PAGES,{
+  'loss-realtime':{ title:'实时耗差分析', render(mount){
+    mount.innerHTML=
+    '<div class="card"><div class="card-h"><div><div class="card-t">因素耗差对比</div><div class="card-sub">各损失项当前值 vs 设计值（%）</div></div>'+
+    '<button class="btn sm" id="lr-chat">💬 在对话中解读</button></div>'+
+    '<div id="loss-bar" class="chart" style="height:260px"></div></div>'+
+    '<div class="card mt"><div class="card-h"><div><div class="card-t">子系统偏差分解（瀑布）</div>'+
+    '<div class="card-sub">热耗率 +247 kJ/kWh 的逐项贡献 · <span style="color:#a52526">红=劣化增耗</span> / <span style="color:#1757ac">蓝=改善降耗</span></div></div></div>'+
+    '<div id="loss-wf" class="chart" style="height:260px"></div></div>'+
+    '<div class="card mt"><div class="card-h"><div class="card-t">因素耗差明细</div><span class="tag warn">总损失 15.0% · 设计 11.4% · 偏差 +3.6pp</span></div>'+
+    '<div id="loss-tbl"></div></div>';
+    // 分组柱状
+    UI.chart(UI.el('loss-bar'),{ grid:{left:70,right:20,top:30,bottom:26},
+      tooltip:{trigger:'axis'},
+      legend:{top:0,right:0,itemWidth:14,textStyle:{color:C.ink2,fontSize:11}},
+      xAxis:{type:'category',data:LOSSES.map(l=>l.n),axisLabel:{color:C.ink2,fontSize:11,interval:0,rotate:20},axisLine:{lineStyle:{color:C.axis}}},
+      yAxis:{type:'value',name:'损失 %',nameTextStyle:{color:C.ink3,fontSize:11},splitLine:{lineStyle:{color:C.grid}},axisLabel:{color:C.ink2,fontSize:11}},
+      series:[
+        {name:'当前值',type:'bar',data:LOSSES.map(l=>l.v),barWidth:14,itemStyle:{color:'#257de0',borderRadius:[4,4,0,0]},
+         label:{show:true,position:'top',fontSize:10,color:C.ink2,formatter:'{c}'}},
+        {name:'设计值',type:'bar',data:LOSSES.map(l=>l.d),barWidth:14,itemStyle:{color:'#9dc8f7',borderRadius:[4,4,0,0]}}]});
+    waterfall(UI.el('loss-wf'));
+    // 明细
+    UI.el('loss-tbl').innerHTML=UI.tbl(
+      [{t:'损失项',k:'n'},{t:'当前值',f:r=>r.v+'%',cls:'num'},{t:'设计值',f:r=>r.d+'%',cls:'num'},
+       {t:'偏差',f:r=>{const d=+(r.v-r.d).toFixed(2); return '<span class="'+(d>0?'delta dn':'delta up')+'">'+(d>0?'+':'')+d+'pp</span>'},cls:'num'},
+       {t:'占总损失',f:r=>(r.v/15.0*100).toFixed(1)+'%',cls:'num'},
+       {t:'状态',f:r=>UI.tag(r.v>r.d*1.2?'劣':(r.v>r.d?'预警':'正常'),r.v>r.d*1.2?'超设计 20%+':(r.v>r.d?'轻度偏高':'达标'))}],
+      LOSSES);
+    UI.el('lr-chat').onclick=()=>ChatBus.ask('帮我分析当前耗差结构');
+  }},
+  'loss-daily':{ title:'每日耗差', render(mount){
+    mount.innerHTML=
+    '<div class="g4">'+
+      '<div class="card stat"><div class="lb">当日总损失</div><div class="v">15.0<small>%</small></div><span class="delta dn">▲ 环比 +0.6pp</span></div>'+
+      '<div class="card stat"><div class="lb">设计总损失</div><div class="v">11.4<small>%</small></div><span class="note">偏差 +3.6pp</span></div>'+
+      '<div class="card stat"><div class="lb">最大损失因素</div><div class="v" style="font-size:20px">厂用电消耗</div><span class="delta dn">5.2% · 占比 34.7%</span></div>'+
+      '<div class="card stat"><div class="lb">主要劣化因素</div><div class="v" style="font-size:20px">压气机效率</div><span class="delta dn">偏差 +1.4pp（超设计 280%）</span></div>'+
+    '</div>'+
+    '<div class="g32 mt"><div class="card"><div class="card-h"><div class="card-t">当日耗差构成</div><span class="tag info">≤6 类 · 其余并入其他</span></div>'+
+      '<div id="dd-pie" class="chart" style="height:250px"></div></div>'+
+    '<div class="card"><div class="card-h"><div class="card-t">主要损失因素 Top-5</div></div>'+
+      '<div id="dd-top" class="chart" style="height:250px"></div></div></div>'+
+    '<div class="card mt"><div class="card-h"><div class="card-t">环比明细（今日 vs 昨日）</div></div><div id="dd-tbl"></div></div>';
+    const pieData=[
+      {n:'厂用电消耗',v:5.2},{n:'排气热损失',v:4.2},{n:'压气机效率损失',v:1.9},
+      {n:'发电机损失',v:1.6},{n:'透平效率损失',v:1.3},{n:'其他（燃烧/机械）',v:0.8}];
+    UI.chart(UI.el('dd-pie'),{ tooltip:{trigger:'item',formatter:'{b}<br/>{c}%（{d}%）'},
+      legend:{bottom:0,textStyle:{color:C.ink2,fontSize:11}},
+      series:[{type:'pie',radius:['42%','66%'],center:['50%','44%'],
+        itemStyle:{borderColor:'#fff',borderWidth:2},
+        label:{show:true,formatter:'{b}\n{d}%',fontSize:11,color:C.ink2},
+        data:pieData.map((p,i)=>({name:p.n,value:p.v,itemStyle:{color:C.S[i]}}))}]});
+    UI.chart(UI.el('dd-top'),{ grid:{left:120,right:50,top:8,bottom:22},
+      xAxis:{type:'value',axisLabel:{formatter:'{value}%'},splitLine:{lineStyle:{color:C.grid}}},
+      yAxis:{type:'category',data:pieData.slice(0,5).map(p=>p.n).reverse(),axisLine:{lineStyle:{color:C.axis}}},
+      tooltip:{trigger:'axis'},
+      series:[{type:'bar',data:pieData.slice(0,5).map(p=>p.v).reverse(),barWidth:12,
+        itemStyle:{color:'#257de0',borderRadius:[0,4,4,0]},
+        label:{show:true,position:'right',formatter:'{c}%',color:C.ink2,fontSize:11}}]});
+    UI.el('dd-tbl').innerHTML=UI.tbl([{t:'损失因素',k:'n'},{t:'今日',f:r=>r.v+'%',cls:'num'},
+      {t:'昨日',f:r=>{const y=+(r.v-0.08).toFixed(2); return y+'%'},cls:'num'},
+      {t:'环比',f:r=>'<span class="delta dn">▲ +0.08pp</span>',cls:'num'},
+      {t:'设计值',f:r=>r.d+'%',cls:'num'},{t:'状态',f:r=>UI.tag(r.v>r.d?'劣':'正常',r.v>r.d?'超设计':'达标')}],LOSSES);
+  }},
+  'loss-history':{ title:'历史耗差', render(mount){
+    mount.innerHTML=
+    '<div class="card"><div class="row"><div class="seg" id="h-seg"><span data-g="day" class="active">日</span><span data-g="week">周</span><span data-g="month">月</span></div>'+
+    '<span class="note">粒度切换（耗差引擎按期聚合）</span><span style="flex:1"></span>'+
+    '<span class="tag info">近 30 个周期</span></div>'+
+    '<div id="h-trend" class="chart mt" style="height:280px"></div>'+
+    '<div class="legend-line" id="h-lg"></div></div>'+
+    '<div class="card mt"><div class="card-h"><div class="card-t">时间段对比</div><span class="note">本期 vs 上期（同期粒度）</span></div><div id="h-cmp"></div></div>';
+    const FACT=[{n:'压气机效率损失',base:1.6,color:'#257de0'},{n:'透平效率损失',base:1.1,color:'#f47230'},
+      {n:'排气热损失',base:4.0,color:'#00b894'},{n:'厂用电消耗',base:5.0,color:'#f2a600'}];
+    let grain='day';
+    function draw(){
+      const r=rngOf(seedOf('hist'+grain));
+      const N=30, xs=[], data={};
+      FACT.forEach(f=>data[f.n]=[]);
+      for(let i=0;i<N;i++){
+        const d=new Date(Date.now()-(N-1-i)*(grain==='day'?86400e3:grain==='week'?7*86400e3:30*86400e3));
+        xs.push(grain==='day'?(d.getMonth()+1)+'/'+d.getDate():grain==='week'?'W'+Math.ceil((d- new Date(d.getFullYear(),0,1))/6048e5): (d.getMonth()+1)+'月');
+        FACT.forEach(f=>{ data[f.n].push(+(f.base+(r()-0.5)*0.5+(i/N)*0.15).toFixed(2)) });
+      }
+      UI.chart(UI.el('h-trend'),{ grid:{left:70,right:20,top:16,bottom:26},
+        tooltip:{trigger:'axis'}, legend:{top:0,right:0,textStyle:{color:C.ink2,fontSize:11}},
+        xAxis:{type:'category',data:xs,boundaryGap:false,axisLine:{lineStyle:{color:C.axis}},
+          axisLabel:{color:C.ink2,fontSize:10,interval:Math.floor(N/8)}},
+        yAxis:{type:'value',name:'损失 %',nameTextStyle:{color:C.ink3,fontSize:11},
+          splitLine:{lineStyle:{color:C.grid}},axisLabel:{color:C.ink2,fontSize:11}},
+        series:FACT.map(f=>({name:f.n,type:'line',data:data[f.n],itemStyle:{color:f.color},symbolSize:0}))});
+      UI.el('h-lg').innerHTML=FACT.map(f=>'<span><b style="background:'+f.color+'"></b>'+f.n+'</span>').join('');
+    }
+    mount.querySelectorAll('#h-seg span').forEach(s=>s.onclick=()=>{
+      mount.querySelectorAll('#h-seg span').forEach(x=>x.classList.remove('active'));
+      s.classList.add('active'); grain=s.dataset.g; draw();
+    });
+    draw();
+    UI.el('h-cmp').innerHTML=UI.tbl([{t:'损失因素',k:'n'},{t:'本期均值',f:r=>r.cur+'%',cls:'num'},
+      {t:'上期均值',f:r=>r.prev+'%',cls:'num'},
+      {t:'变化',f:r=>{const d=+(r.cur-r.prev).toFixed(2); return '<span class="'+(d>0?'delta dn':'delta up')+'">'+(d>0?'+':'')+d+'pp</span>'},cls:'num'},
+      {t:'趋势',f:r=>r.cur>r.prev?'↗ 恶化':'↘ 改善'}],
+      FACT.map(f=>({n:f.n,cur:+(f.base+0.15).toFixed(2),prev:+(f.base-0.05).toFixed(2)})));
+  }},
+  'loss-rootcause':{ title:'耗差根因分析', render(mount){
+    mount.innerHTML=
+    '<div class="g32"><div class="card"><div class="card-h"><div><div class="card-t">因果图（力导向）</div>'+
+    '<div class="card-sub">面向能效类异常：耗差超标 → 子系统分解 → 根因 · 拖拽节点可调整布局</div></div>'+
+    '<span class="tag warn"><span class="i">⚠️</span>热耗率偏离 +3.1%</span></div>'+
+    '<div id="rc-graph" class="chart" style="height:360px"></div></div>'+
+    '<div><div class="card"><div class="card-h"><div class="card-t">候选根因排序</div><span class="note">置信度 + 推理路径</span></div><div id="rc-tbl"></div></div>'+
+    '<div class="card mt"><div class="card-t mb">证据链</div><div id="rc-tree" class="chart" style="height:210px"></div></div></div></div>'+
+    '<div class="card mt"><div class="card-h"><div><div class="card-t">LLM 诊断结论</div><div class="card-sub">场景路由：根因分析 → qwen2.5-14b（本地 vLLM）· 思考模式：关</div></div>'+
+    '<span class="tag ok"><span class="i">✔️</span>已完成 · 18.4s</span></div>'+
+    '<div class="note mb" style="line-height:1.7">综合专家规则匹配（R002/R003 命中）与逐级分解结果：<b>压气机效率下降为第一贡献项</b>（对热耗偏差贡献 +96 kJ/kWh），'+
+    '证据指向叶片积垢或入口滤网堵塞；透平通流部件磨损为次要因素。建议先执行滤网压差检查与在线水洗，两周后复评热耗率变化。</div>'+
+    '<div class="row" style="flex-wrap:wrap;gap:6px">'+
+      ['[实体] 压气机','[概念] 热耗率','[对比] 在线清洗 vs 离线清洗','[词条] 耗差分析方法综述'].map(t=>'<span class="tag type">📚 '+t+'</span>').join('')+
+    '<span style="flex:1"></span><button class="btn sm" id="rc-export">导出 Markdown 报告</button>'+
+    '<button class="btn sm pri" id="rc-chat">💬 追问根因细节</button></div></div>';
+    // 力导向图
+    const cats=[{name:'指标'},{name:'子系统'},{name:'参数'}];
+    const nodes=[
+      {name:'热耗率偏差',cat:0,size:46,abn:true},
+      {name:'压气机',cat:1,size:34,abn:true},{name:'透平',cat:1,size:34,abn:false},{name:'燃烧室',cat:1,size:34,abn:false},{name:'厂用电',cat:1,size:30,abn:true},
+      {name:'压气机效率 -1.6pp',cat:2,size:26,abn:true},{name:'T2 出口温度偏低',cat:2,size:22,abn:true},
+      {name:'P2 排气压力偏高',cat:2,size:22,abn:false},{name:'透平效率 -1.1pp',cat:2,size:24,abn:true},
+      {name:'燃烧效率 -0.7pp',cat:2,size:22,abn:false},{name:'T4 排气温度偏高',cat:2,size:22,abn:true},
+      {name:'入口滤网压差',cat:2,size:22,abn:true},
+    ];
+    const links=[
+      ['热耗率偏差','压气机'],['热耗率偏差','透平'],['热耗率偏差','燃烧室'],['热耗率偏差','厂用电'],
+      ['压气机','压气机效率 -1.6pp'],['压气机效率 -1.6pp','T2 出口温度偏低'],['压气机','入口滤网压差'],
+      ['透平','透平效率 -1.1pp'],['透平','T4 排气温度偏高'],['燃烧室','燃烧效率 -0.7pp'],['燃烧室','P2 排气压力偏高'],
+    ].map(l=>({source:l[0],target:l[1]}));
+    UI.chart(UI.el('rc-graph'),{ tooltip:{show:false},
+      legend:{top:0,data:cats.map(c=>c.name),textStyle:{color:C.ink2,fontSize:11}},
+      series:[{type:'graph',layout:'force',roam:true,draggable:true,
+        categories:cats,color:C.S,
+        force:{repulsion:260,edgeLength:[70,120]},
+        label:{show:true,fontSize:11,color:C.ink},
+        lineStyle:{color:C.axis,curveness:0.1,width:1.5},
+        itemStyle:{borderColor:'#fff',borderWidth:1.5},
+        data:nodes.map(n=>({name:n.name,symbolSize:n.size,category:n.cat,
+          itemStyle:n.abn?{borderColor:'#dc3c3d',borderWidth:2.5,color:C.S[n.cat]}:{} })),
+        links}]});
+    // 候选根因表
+    const rcs=[
+      {n:'压气机叶片积垢 / 入口滤网堵塞',c:78,path:'热耗率↑ → 压气机效率 -1.6pp → T2 偏低 + 滤网压差↑'},
+      {n:'透平通流部件磨损',c:54,path:'热耗率↑ → 透平效率 -1.1pp → T4 偏高'},
+      {n:'燃烧器喷嘴结焦',c:41,path:'热耗率↑ → 燃烧效率 -0.7pp → CO 排放上升'},
+    ];
+    UI.el('rc-tbl').innerHTML=UI.tbl([{t:'#',f:(_,i)=>i+1,cls:'c',w:'36px'},{t:'候选根因',k:'n'},
+      {t:'置信度',f:r=>'<div class="row"><div class="progress" style="flex:1"><i style="width:'+r.c+'%;background:'+(r.c>=70?'#dc3c3d':r.c>=50?'#f18a59':'#f2a600')+'"></i></div><b class="num" style="width:38px">'+r.c+'%</b></div>',w:'140px'},
+      {t:'推理路径',f:r=>'<span class="note">'+r.path+'</span>'}],rcs);
+    // 证据树
+    UI.chart(UI.el('rc-tree'),{ tooltip:{show:false},
+      series:[{type:'tree',orient:'LR',left:'6%',right:'24%',top:'4%',bottom:'4%',
+        symbol:'circle',symbolSize:10,initialTreeDepth:-1,
+        lineStyle:{color:C.axis,width:1.5},
+        label:{position:'left',verticalAlign:'middle',align:'right',fontSize:11,color:C.ink},
+        leaves:{label:{position:'right',align:'left',verticalAlign:'middle',fontSize:11,color:C.ink2}},
+        expandAndCollapse:false,
+        data:[{name:'热耗率 +247 kJ/kWh',children:[
+          {name:'压气机效率损失 +96',children:[
+            {name:'证据：T2 418°C 偏低（正常 380~460）',itemStyle:{color:'#0aac23'}},
+            {name:'证据：滤网压差 1.8 kPa ↑',itemStyle:{color:'#0aac23'}}]},
+          {name:'透平效率损失 +54',children:[{name:'证据：透平效率 88.9%（设计 90%）',itemStyle:{color:'#0aac23'}}]},
+          {name:'燃烧效率损失 +38',children:[{name:'证据：CO 8.6 ppm',itemStyle:{color:'#0aac23'}},
+            {name:'排除：LHV 稳定 34.8（突变排除）',itemStyle:{color:'#9c9c9c'}}]}]}]}]});
+    UI.el('rc-export').onclick=()=>{
+      const md='# 耗差根因分析报告\n\n- 机组：GT-01\n- 分析时间：'+new Date().toLocaleString('zh-CN')+'\n- 分析链路：耗差引擎 → 逐级分解 → 专家规则（R002/R003）→ 知识库摘录 → LLM（qwen2.5-14b）\n\n'+
+      '## 结论\n压气机效率下降为第一贡献项（+96 kJ/kWh），指向叶片积垢/滤网堵塞；建议执行滤网检查与在线水洗。\n\n'+
+      '## 候选根因\n'+rcs.map((r,i)=>(i+1)+'. '+r.n+'（置信度 '+r.c+'%）\n   推理路径：'+r.path).join('\n')+'\n\n'+
+      '## 处理建议\n1. 检查压气机入口滤网压差\n2. 50~70% 负荷下安排在线水洗\n3. 两周后复评热耗率\n\n> Demo 原型 · 数据为模拟\n';
+      UI.downloadFile('耗差根因分析报告.md',md,'text/markdown;charset=utf-8'); UI.toast('报告已导出','ok');
+    };
+    UI.el('rc-chat').onclick=()=>ChatBus.ask('为什么热耗率偏高？');
+  }},
+});
+})();
+</script>
+<script>
+/* ============ 页面：运行诊断（hd_fault_detect 融入） ============ */
+(function(){
+/* 合成推理数据：实际/预测/分位区间/残差 + 事件窗注入 */
+function genRuns(paramKey){
+  const p=byK[paramKey];
+  const r=rngOf(seedOf('runs'+paramKey));
+  const N=170, span=p.hi-p.lo;
+  const mid=p.lo+span*0.55;
+  const winMap={}; EVENTS.forEach(e=>{ winMap[e.id]=[Math.round(N*e._a),Math.round(N*e._b)] });
+  const times=[],actual=[],pred=[],resid=[],bandLo=[],bandHi=[],load=[];
+  let v=mid;
+  for(let i=0;i<N;i++){
+    const t=new Date(new Date().setHours(8,0,0,0)+i*150e3);   // 08:00 起，2.5 min/点
+    times.push(t);
+    const bump=EVENTS.filter(e=>e.params.includes(paramKey)).reduce((s,e)=>{
+      const [a,b]=winMap[e.id]; return (i>=a&&i<=b)? s+(e.maxr*(0.6+0.4*Math.sin((i-a)/(b-a+0.01)*Math.PI))) : s;
+    },0);
+    v=v+(r()-0.5)*span*0.01+bump*0.35;
+    v=Math.max(p.lo-span*0.05,Math.min(p.hi+span*0.12,v));
+    actual.push(+v.toFixed(p.d));
+    const smooth=actual.length>3? (actual[actual.length-2]*0.6+actual[actual.length-3]*0.4):v;
+    const pv=+((bump>0? v-bump*0.9 : smooth)+(r()-0.5)*span*0.004).toFixed(p.d);
+    pred.push(pv);
+    resid.push(+(v-pv).toFixed(p.d));
+    bandLo.push(+(pv-2.4).toFixed(p.d)); bandHi.push(+(pv+2.4).toFixed(p.d));
+    load.push(Math.round(150+ (i/N)*60 + (r()-0.5)*10 + (bump>0? 12:0)));
+  }
+  return {times,actual,pred,resid,bandLo,bandHi,load,winMap};
+}
+function drawSupervision(){
+  const key=UI.el('sv-param').value;
+  const showLoad=UI.el('sv-load').checked;
+  const D=genRuns(key);
+  const x=D.times.map(t=>t.toTimeString().slice(0,5));
+  const labels=D.times.map(t=>+t);
+  const residData=D.resid.map((v,i)=>({value:v,itemStyle:{color:Math.abs(v)>4?'#dc3c3d':'#9c9c9c'}}));
+  const markAreas=EVENTS.filter(e=>e.params.includes(key)).map(e=>[
+    {name:e.id+' '+e.cls,xAxis:Math.round(170*e._a),itemStyle:{color:'rgba(220,60,61,.07)'},
+      label:{show:true,position:'insideTop',fontSize:10,color:'#a52526',formatter:e.id}},
+    {xAxis:Math.round(170*e._b)}]);
+  const gridH=170,gap=44,top0=18;
+  const g1={left:70,right:30,top:top0,height:gridH},
+        g2={left:70,right:30,top:top0+gridH+gap,height:80},
+        g3={left:70,right:30,top:top0+gridH+gap+80+gap,height:56};
+  const x1={type:'category',data:x,gridIndex:0,axisLine:{lineStyle:{color:C.axis}},
+      axisLabel:{show:false},axisTick:{show:false}},
+    x2={type:'category',data:x,gridIndex:1,axisLine:{lineStyle:{color:C.axis}},
+      axisLabel:{show:false},axisTick:{show:false}},
+    x3={type:'category',data:x,gridIndex:2,axisLine:{lineStyle:{color:C.axis}},
+      axisLabel:{color:C.ink2,fontSize:10,interval:Math.floor(170/8)},axisTick:{show:false}};
+  const yCommon={type:'value',scale:true,splitLine:{lineStyle:{color:C.grid}},axisLabel:{color:C.ink2,fontSize:10}};
+  const bandW=D.bandHi.map((h,i)=>+(h-D.bandLo[i]).toFixed(3));
+  const series=[
+    {type:'line',xAxisIndex:0,yAxisIndex:0,data:D.bandLo,symbolSize:0,lineStyle:{width:0},
+      areaStyle:{color:'rgba(255,255,255,0)'},stack:'band',tooltip:{show:false},silent:true},
+    {name:'分位区间',type:'line',xAxisIndex:0,yAxisIndex:0,data:bandW,symbolSize:0,lineStyle:{width:0},
+      areaStyle:{color:'rgba(37,125,224,.13)'},stack:'band',tooltip:{show:false}},
+    {name:'预测值',type:'line',xAxisIndex:0,yAxisIndex:0,data:D.pred,itemStyle:{color:'#257de0'},symbolSize:0},
+    {name:'实际值',type:'line',xAxisIndex:0,yAxisIndex:0,data:D.actual,itemStyle:{color:'#191919'},symbolSize:0,
+      markArea:{silent:true,data:markAreas}},
+    {name:'残差',type:'line',xAxisIndex:1,yAxisIndex:1,data:residData,symbolSize:4,symbol:'circle',
+      markLine:{symbol:'none',lineStyle:{color:'#dc3c3d',type:'dashed'},
+        label:{fontSize:10,color:'#a52526',formatter:'+4 / -4 阈值'},data:[{yAxis:4},{yAxis:-4}]}},
+  ];
+  if(showLoad) series.push({name:'机组负荷',type:'line',xAxisIndex:2,yAxisIndex:2,data:D.load,
+    itemStyle:{color:'#f2a600'},symbolSize:0,areaStyle:{color:'rgba(242,166,0,.08)'}});
+  const opt={ animation:false,
+    tooltip:{trigger:'axis',axisPointer:{type:'line'}},
+    legend:{top:0,right:0,data:showLoad?['实际值','预测值','分位区间','残差','机组负荷']:['实际值','预测值','分位区间','残差'],
+      textStyle:{color:C.ink2,fontSize:11}},
+    axisPointer:{link:[{xAxisIndex:'all'}]},
+    grid:[g1,g2].concat(showLoad?[g3]:[]),
+    xAxis:showLoad?[x1,x2,x3]:[x1,x2],
+    yAxis:[Object.assign({},yCommon,{gridIndex:0,name:byK[key].unit,nameTextStyle:{color:C.ink3,fontSize:10}}),
+      Object.assign({},yCommon,{gridIndex:1,name:'残差',nameTextStyle:{color:C.ink3,fontSize:10},max:v=>Math.max(10,v.max*1.2),min:v=>Math.min(-10,v.min*1.2)})]
+      .concat(showLoad?[Object.assign({},yCommon,{gridIndex:2,name:'MW',nameTextStyle:{color:C.ink3,fontSize:10}})]:[]),
+    series };
+  const el=UI.el('sv-chart');
+  el.style.height=(g3.top+g3.height+42)+'px';
+  if(UI._svChart&&!UI._svChart.isDisposed()){ UI._svChart.setOption(opt,true); }
+  else{ UI._svChart=UI.chart(el,opt); }
+  UI._svData=D; UI._svKey=key;
+}
+function renderSvAlarms(){
+  const groups={};
+  EVENTS.forEach(e=>{ (groups[e.cls]=groups[e.cls]||[]).push(e) });
+  const box=UI.el('sv-alarms');
+  box.innerHTML=Object.keys(groups).map(cls=>{
+    return '<div class="mb"><div class="row mb" style="padding:6px 10px;background:#f4f6fa;border-radius:7px">'+
+      '<span class="tag '+(cls==='随负荷同步增长'?'serious':cls==='单独异常'?'warn':'info')+'">'+cls+'</span>'+
+      '<span class="note">'+groups[cls].length+' 个事件</span></div>'+
+      '<table class="tbl"><thead><tr><th>事件号</th><th>异常测点</th><th>起始</th><th>结束</th><th class="num">异常点数</th><th class="num">最大残差</th><th></th></tr></thead><tbody>'+
+      groups[cls].map(e=>'<tr class="clickable" data-ev="'+e.id+'"><td><b>'+e.id+'</b></td>'+
+        '<td>'+e.params.map(k=>byK[k].name).join(' + ')+'</td><td class="num">'+e.start+'</td><td class="num">'+e.end+'</td>'+
+        '<td class="num">'+e.cnt+'</td><td class="num" style="color:#a52526;font-weight:600">'+e.maxr+'</td>'+
+        '<td><button class="btn sm" data-ev2="'+e.id+'">定位曲线</button></td></tr>').join('')+'</tbody></table></div>';
+  }).join('');
+  box.querySelectorAll('tr.clickable').forEach(tr=>tr.onclick=ev=>highlightEvent(tr.dataset.ev));
+  box.querySelectorAll('[data-ev2]').forEach(b=>b.onclick=ev=>{ev.stopPropagation();highlightEvent(b.dataset.ev2)});
+  function highlightEvent(id){
+    const e=EVENTS.find(x=>x.id===id);
+    const has=e&&e.params.includes(UI.el('sv-param').value);
+    if(!has){ UI.el('sv-param').value=e.params[0]; }
+    drawSupervision();
+    UI.toast('已在曲线中定位事件窗 '+id,'ok');
+  }
+}
+Object.assign(PAGES,{
+  'diag-supervision':{ title:'运行监督', render(mount){
+    EVENTS.forEach(e=>{ e._a=e._a||({E1:.10,E2:.42,E3:.62,E4:.90})[e.id]; e._b=e._b||({E1:.16,E2:.48,E3:.72,E4:.94})[e.id] });
+    mount.innerHTML=
+    '<div class="card"><div class="row" style="flex-wrap:wrap;gap:10px">'+
+      '<span class="note">数据源</span><select class="top-select" id="sv-src">'+
+        '<option>数据集 · demo_hd1_20261128.xlsx</option><option>实时数据 · GT-01 · 最近 2h</option></select>'+
+      '<span class="note">算法</span><select class="top-select" id="sv-algo">'+
+        '<option>hd1_97 · XGBoost 异动检测 · v1.2（已启用）</option><option>—（数据集模式支持自动检测）</option></select>'+
+      '<span class="note">测点</span><select class="top-select" id="sv-param">'+
+        ['T4','P2','VY','SP'].map(k=>'<option value="'+k+'">'+byK[k].name+'</option>').join('')+'</select>'+
+      '<label class="row note" style="cursor:pointer"><input type="checkbox" id="sv-load" checked style="margin-right:4px">叠加工况参考：机组负荷</label>'+
+      '<span style="flex:1"></span><button class="btn pri" id="sv-run">▶ 运行推理</button></div>'+
+    '<div class="row mt" style="background:#f4f6fa;border:1px solid var(--grid);border-radius:7px;padding:7px 12px">'+
+      '<span class="tag ok"><span class="i">✔️</span>数据-算法字段匹配：必需 41 · 自动匹配 41 · 未匹配 0</span>'+
+      '<span class="note">匹配规则：实时标签按名称自动映射（_value 原始值优先）· 可在「模型与技能管理 → 算法模型」查看字段清单</span></div>'+
+    '<div id="sv-chart" style="width:100%;margin-top:8px"></div>'+
+    '<div class="legend-line"><span><b style="background:#191919"></b>实际值</span><span><b style="background:#257de0"></b>预测值</span>'+
+    '<span><b style="background:rgba(37,125,224,.2)"></b>分位区间（P10~P90）</span><span><b style="background:#dc3c3d"></b>残差超阈（|Δ|&gt;4）</span>'+
+    '<span><b style="background:#f2a600"></b>机组负荷（工况参考，原始值）</span></div></div>'+
+    '<div class="card mt"><div class="card-h"><div class="card-t">异动告警（按 事件分类 → 时间窗 两级分组）</div>'+
+    '<span class="note">异常判定：分位区间外 且 |实际−预测| &gt; 4 · 事件窗：活跃告警测点组合状态切分</span></div>'+
+    '<div id="sv-alarms"></div></div>';
+    drawSupervision(); renderSvAlarms();
+    UI.el('sv-param').onchange=drawSupervision;
+    UI.el('sv-load').onchange=drawSupervision;
+    UI.el('sv-run').onclick=()=>{ UI.toast('推理完成：170 采样点 · 检出 4 个事件窗（24ms）','ok'); drawSupervision(); };
+  }},
+  'diag-alarms':{ title:'告警详情', render(mount){
+    mount.innerHTML=
+    '<div class="card"><div class="row mb" style="gap:10px">'+
+      '<div class="seg" id="al-seg"><span data-t="th" class="active">阈值预警</span><span data-t="ev">异动事件</span></div>'+
+      '<span style="flex:1"></span><span class="note">与统一告警中心（🔔）数据同源 · 异动事件随最近一次分析结果推送</span></div>'+
+    '<div id="al-body"></div></div>';
+    const TH=[
+      ['紧急','运行诊断','振动_垂向 7.2 mm/s 超紧急阈值（7.0）','今日 14:21','检查轴承温度与润滑油系统，7~11 mm/s 降负荷至 50% 并安排检修','R004'],
+      ['严重','运行诊断','透平出口温度 T4 571°C，持续高于 560°C 预警线','今日 13:42','检查 T4 温度分布均匀性；对比 T3 判断燃烧室侧异常','R001'],
+      ['预警','能效分析','热耗率 8,247 kJ/kWh 偏离设计 +3.1%（阈值 2.5%）','今日 13:05','执行逐级分解分析；检查燃料热值变化','R003'],
+      ['预警','在线监测','压气机出口温度 T2 418°C 偏离基准 -2.1%','今日 11:47','检查压气机入口滤网压差；评估在线清洗','R002'],
+      ['提示','在线监测','CO 排放 8.6 ppm 上升，接近提示上限 10 ppm','今日 10:18','关注燃烧稳定性与燃气品质化验结果','—'],
+      ['提示','在线监测','排气温度分散度 TTDM 24°C 偏大','今日 09:33','检查燃烧器各喷嘴状态','R001'],
+    ];
+    let tab='th';
+    function draw(){
+      const box=UI.el('al-body');
+      if(tab==='th'){
+        box.innerHTML=UI.tbl([{t:'级别',f:r=>UI.tag(r[0]),w:'70px'},{t:'来源',f:r=>'<span class="tag gray">'+r[1]+'</span>',w:'90px'},
+          {t:'告警内容',f:r=>r[2]},{t:'时间',f:r=>r[3],cls:'num',w:'110px'}],TH,{onRow:true});
+        box.querySelectorAll('tr.clickable').forEach((tr,i)=>tr.onclick=()=>{
+          const r=TH[i]; const rule=RULES.find(x=>x.id===r[5]);
+          UI.drawer(true,'告警详情 · '+(r[5]||'—'),
+            '<div class="mb">'+UI.tag(r[0])+' <span class="tag gray">'+r[1]+'</span> <span class="note">'+r[3]+'</span></div>'+
+            '<div class="mb"><b>'+r[2]+'</b></div>'+
+            (rule? '<div class="card" style="box-shadow:none;border:1px solid var(--grid)"><div class="card-t mb">命中规则 '+rule.id+'：'+rule.name+'</div>'+
+              '<div class="note mb">条件：'+rule.cond+'</div><div class="note mb">结论：'+rule.concl+'（置信度 '+(rule.conf*100).toFixed(0)+'%）</div>'+
+              '<div class="card-t mb" style="font-size:13px">处置建议</div>'+rule.act.map(a=>'· '+a).join('<br>')+
+              '<div class="mt"><b style="font-size:12.5px">知识库来源</b><div class="mt">'+rule.kb.map(k=>'<span class="tag type">📚 '+k+'</span> ').join(' ')+'</div></div></div>'
+            : '<div class="note">该告警暂无关联专家规则</div>'));
+        });
+      } else {
+        box.innerHTML=UI.tbl([{t:'事件号',f:r=>'<b>'+r.id+'</b>',w:'70px'},
+          {t:'分类',f:r=>'<span class="tag '+(r.cls==='随负荷同步增长'?'serious':r.cls==='单独异常'?'warn':'info')+'">'+r.cls+(r.r?' · r='+r.r:'')+'</span>'},
+          {t:'异常测点',f:r=>r.params.map(k=>byK[k].name).join(' + ')},
+          {t:'时间窗',f:r=>r.start+' ~ '+r.end,cls:'num',w:'130px'},
+          {t:'最大残差',f:r=>'<b style="color:#a52526">'+r.maxr+'</b>',cls:'num',w:'80px'},
+          {t:'操作',f:r=>'<button class="btn sm" data-go-rc="'+r.id+'">发起根因分析</button>',w:'110px'}],
+          EVENTS,{onRow:true});
+        box.querySelectorAll('[data-go-rc]').forEach(b=>b.onclick=ev=>{ev.stopPropagation();Nav.goto('diag-anomaly');UI.toast('已选择事件 '+b.dataset.goRc,'ok')});
+        box.querySelectorAll('tr.clickable').forEach((tr,i)=>tr.onclick=()=>UI.toast('事件 '+EVENTS[i].id+' 详情见「运行监督」曲线','info'));
+      }
+    }
+    mount.querySelectorAll('#al-seg span').forEach(s=>s.onclick=()=>{
+      mount.querySelectorAll('#al-seg span').forEach(x=>x.classList.remove('active'));
+      s.classList.add('active'); tab=s.dataset.t; draw();
+    });
+    draw();
+  }},
+  'diag-anomaly':{ title:'异动根因分析', render(mount){
+    mount.innerHTML=
+    '<div class="card"><div class="row" style="flex-wrap:wrap;gap:10px">'+
+      '<span class="note">分析对象</span><select class="top-select" id="an-ev">'+
+        EVENTS.map(e=>'<option value="'+e.id+'"'+(e.id==='E3'?' selected':'')+'>'+e.id+' · '+e.cls+' · '+e.params.map(k=>byK[k].name).join('+')+'</option>').join('')+'</select>'+
+      '<span class="note">规则库：本系统专家规则库（4 条） · 知识库：技术知识库 wiki</span>'+
+      '<span style="flex:1"></span><button class="btn pri" id="an-run">▶ 开始分析</button>'+
+      '<button class="btn" id="an-export">导出 Markdown 报告</button></div>'+
+    '<div class="steps mt" id="an-steps">'+
+      ['规则匹配（确定性）','知识库摘录','事件窗数据摘要','LLM 综合判断'].map((t,i)=>'<div class="step" id="an-s'+i+'"><span class="sn">'+(i+1)+'</span>'+t+'</div>').join('')+
+    '</div>'+
+    '<div id="an-out"></div></div>'+
+    '<div class="card mt"><div class="card-h"><div class="card-t">结果缓存说明</div></div>'+
+    '<div class="note">分析结果按（事件集合，重点测点组合）缓存：同一事件重复请求不重复调用 LLM。LLM 调用遵循模型网关配置（根因分析场景 → qwen2.5-14b），'+
+    '推理型模型默认关闭思考模式；超时（300s）自动降级为规则库兜底，并在结果中标注来源。</div></div>';
+    const out=UI.el('an-out');
+    function reset(){ [0,1,2,3].forEach(i=>UI.el('an-s'+i).className='step'); out.innerHTML='<div class="c note" style="padding:24px">选择事件后点击「开始分析」</div>' }
+    reset();
+    const STEPS=[
+      ()=>'<div class="card-t mb">① 规则匹配（代码确定性匹配，非 LLM）</div>'+
+        '<div class="note mb">告警类型 + 测点 tag 命中专家规则 → 命中集合</div>'+
+        UI.tbl([{t:'规则',f:r=>'<b>'+r.id+'</b> '+r.name},{t:'条件',f:r=>'<span class="note">'+r.cond+'</span>'},
+          {t:'置信度',f:r=>(r.conf*100).toFixed(0)+'%',cls:'num',w:'70px'}],RULES.filter(r=>r.id==='R001'||r.id==='R004')),
+      ()=>'<div class="card-t mb">② 知识库摘录</div><div class="note mb">命中规则关联的技术知识库词条，去重后读取摘要</div>'+
+        '<div class="row" style="flex-wrap:wrap;gap:6px">'+['[实体] 透平与燃烧室','[概念] 排气温度分散度 TTDM','[概念] 轴系振动监测','[词条] 燃机运行规程摘要'].map(t=>'<span class="tag type">📚 '+t+'</span>').join('')+
+        '<div class="note mt">共 4 词条 / 2 文档 · 摘要合计 1,284 字（已注入 LLM 判据上下文）</div>',
+      ()=>'<div class="card-t mb">③ 事件窗数据摘要（按事件时间窗组织）</div>'+
+        UI.tbl([{t:'项',k:'k'},{t:'内容',f:r=>'<span class="note">'+r.v+'</span>'}],
+          [{k:'窗内告警',v:'E3 主事件：T4 残差超限 38 点 · 最大残差 9.4 · 持续 9.6 min'},
+           {k:'窗内测点状态',v:'T4 异常 · 其余 40 测点正常（正常测点作为判据前提证据一并注入）'},
+           {k:'代表时刻快照',v:'13:46 T4=583.2°C · T3=1288°C · GF=5.6 万Nm³/h · PW=212 MW · P4=0.103 MPa'},
+           {k:'工况参考值',v:'机组负荷 212 MW（同步上升）· 压气机排气压力 1.62 MPa · IGV 78% · 环境温度 24.6°C'},
+           {k:'负荷相关性',v:'T4 异动幅值与机组负荷 Pearson r=0.78 ≥ 0.6 → 判定「随负荷同步增长」'}]),
+      ()=>{ const md='# 异动根因分析报告 · 事件 E3\n\n（Demo 模拟报告，结构如下）\n## 1 事件概述\n## 2 命中规则\n## 3 知识库摘录\n## 4 数据摘要\n## 5 根因假设排序\n## 6 处理建议\n';
+        return '<div class="card-t mb">④ LLM 综合判断</div>'+
+        '<div class="row mb"><span class="tag info">模型 qwen2.5-14b · 本地 vLLM · 思考模式 关 · 耗时 96s</span>'+
+        '<span class="tag gray">结果缓存键（E3, T4）</span></div>'+
+        '<div class="card-t mb" style="font-size:13px">根因假设排序</div>'+
+        UI.tbl([{t:'#',f:(_,i)=>i+1,cls:'c',w:'36px'},{t:'假设',k:'h'},
+          {t:'支持证据',f:r=>'<span class="note">'+r.sup+'</span>'},{t:'排除/待验证',f:r=>'<span class="note">'+r.ex+'</span>'},
+          {t:'验证方法',f:r=>'<span class="note">'+r.ver+'</span>'},
+          {t:'置信度',f:r=>'<b>'+r.c+'%</b>',cls:'num',w:'64px'}],
+          [{h:'透平通流部件高温区结垢（随负荷显性化）',sup:'T4 异动与负荷同步（r=0.78）· TTDM 偏大 · T3 高位 1288°C',ex:'传感器漂移（残差形态排除）',ver:'停机检查喷嘴/叶片通道；对比同负荷历史 T4',c:72},
+           {h:'燃烧品质波动',sup:'CO 8.6 ppm 上升',ex:'LHV 34.8 稳定，化验无突变',ver:'加密燃气热值化验频次',c:41},
+           {h:'测量回路干扰（T4 热电偶）',sup:'—',ex:'同截面多支热电偶同步异动，排除单点干扰',ver:'回路校验',c:12}])+
+        '<div class="card-t mb mt" style="font-size:13px">处理建议（逐条标注知识库来源）</div>'+
+        [['高负荷时段关注 T4 与 TTDM，必要时 IGV 温控基准回调 5°C','[词条] 燃机运行规程摘要'],
+         ['安排停机检查透平第一级喷嘴积垢状态','[实体] 透平与燃烧室'],
+         ['加强燃气热值化验（每日 → 每班）','[概念] 天然气低位热值']].map(([a,s])=>'<div class="mb">· '+a+' <span class="tag type">📚 '+s+'</span></div>').join('')+
+        '<div class="row mt"><span class="tag serious"><span class="i">🔶</span>降级示例</span>'+
+        '<span class="note">若 LLM 超时：来源标注将显示「规则库兜底（R001）· LLM 未返回」</span>'+
+        '<span style="flex:1"></span><button class="btn sm" id="an-md">下载 Markdown</button></div>';
+      },
+    ];
+    UI.el('an-run').onclick=()=>{
+      [0,1,2,3].forEach(i=>UI.el('an-s'+i).className='step');
+      out.innerHTML='<div class="c note" style="padding:20px">分析中…</div>';
+      let i=0;
+      const tick=()=>{
+        if(i>0)UI.el('an-s'+(i-1)).className='step done';
+        if(i>=4){ out.innerHTML=STEPS[3]();
+          const mdBtn=UI.el('an-md');
+          if(mdBtn)mdBtn.onclick=()=>exportMd();
+          return }
+        UI.el('an-s'+i).className='step doing';
+        const keep=i;
+        out.innerHTML=(keep===3? '<div class="c note" style="padding:20px">LLM 综合判断中（96s 模拟为 1s）…</div>' : STEPS[keep]());
+        i++; setTimeout(tick, keep===3?1200:650);
+      };
+      tick();
+    };
+    function exportMd(){
+      const e=EVENTS.find(x=>x.id===UI.el('an-ev').value)||EVENTS[2];
+      const md='# 异动根因分析报告\n\n- 事件：'+e.id+'（'+e.cls+'）\n- 异常测点：'+e.params.map(k=>byK[k].name).join('、')+'\n- 时间窗：'+e.start+' ~ '+e.end+'（'+e.dur+'）\n- 生成时间：'+new Date().toLocaleString('zh-CN')+'\n- 分析链路：规则匹配 → 知识库摘录 → 事件窗数据摘要 → LLM（qwen2.5-14b）\n\n'+
+      '## 根因假设排序\n1. 透平通流部件高温区结垢（72%）——支持：T4 异动与负荷同步（r=0.78）、TTDM 偏大\n2. 燃烧品质波动（41%）——CO 上升但 LHV 稳定\n3. 测量回路干扰（12%，排除）\n\n'+
+      '## 处理建议\n1. 高负荷时段关注 T4 与 TTDM（来源：燃机运行规程摘要）\n2. 停机检查透平第一级喷嘴（来源：透平与燃烧室）\n3. 加密燃气热值化验（来源：天然气低位热值）\n\n> Demo 原型 · 数据为模拟\n';
+      UI.downloadFile('异动根因分析报告_'+e.id+'.md',md,'text/markdown;charset=utf-8');
+      UI.toast('报告已导出','ok');
+    }
+    UI.el('an-export').onclick=exportMd;
+  }},
+});
+})();
+</script>
+<script>
+/* ============ 页面：知识库（Karpathy 范式）/ 调度管理 / 健康评估 ============ */
+(function(){
+Object.assign(PAGES,{
+  'kb':{ title:'知识库', render(mount){
+    mount.innerHTML=
+    '<div class="card"><div class="row mb" style="gap:10px">'+
+      '<div class="seg" id="kb-seg">'+
+        ['wiki词条','文档入库','知识图谱','专家规则','因果图'].map((t,i)=>'<span data-t="'+i+'" class="'+(i===0?'active':'')+'">'+t+'</span>').join('')+
+      '</div><span style="flex:1"></span>'+
+      '<span class="note">目录范式：raw/ 只读 + wiki/ 大模型全权维护 · index.md 索引 / log.md 日志</span></div>'+
+    '<div id="kb-body"></div></div>';
+    const body=UI.el('kb-body');
+    /* --- wiki 词条 --- */
+    function tabWiki(){
+      body.innerHTML=
+      '<div class="row mb"><input class="top-select" id="kw-q" placeholder="搜索词条标题…" style="width:240px">'+
+      '<select class="top-select" id="kw-type"><option value="">全部类型</option>'+
+        ['实体','概念','内容摘要','对比分析','总览综述'].map(t=>'<option>'+t+'</option>').join('')+'</select>'+
+      '<span class="note">共 '+WIKI.length+' 条 · 5 种类型</span></div><div id="kw-tbl"></div>';
+      function draw(){
+        const q=UI.el('kw-q').value.trim(), tp=UI.el('kw-type').value;
+        const rows=WIKI.filter(w=>(!q||w.t.includes(q))&&(!tp||w.type===tp));
+        UI.el('kw-tbl').innerHTML=UI.tbl([{t:'标题',f:r=>'<b>'+r.t+'</b>'},
+          {t:'类型',f:r=>'<span class="tag type" style="color:'+C.S[WTYPE_COLOR[r.type]]+';background:rgba(106,76,226,.08)">'+r.type+'</span>',w:'90px'},
+          {t:'子系统',k:'sub',w:'90px'},{t:'来源',k:'src'},{t:'关联更新',f:r=>r.up+' 个词条',cls:'num',w:'80px'},
+          {t:'更新时间',k:'date',w:'100px'}],rows,{onRow:true});
+        UI.el('kw-tbl').querySelectorAll('tr.clickable').forEach((tr,i)=>tr.onclick=()=>{
+          const w=rows[i];
+          UI.drawer(true,'词条详情',
+            '<div class="code mb">---\ntitle: '+w.t+'\ntype: '+w.type+'\nsubsystem: '+w.sub+'\nsource: '+w.src+'\nupdated: '+w.date+'\n---</div>'+
+            '<div class="note mb">正文（markdown，demo 简化展示）</div>'+
+            '<div style="line-height:1.8"><b>概述</b><br>'+w.t+'：本词条由文档入库链路自动生成并维护（LLM 自动提取知识 → 结构化 wiki 词条）。'+
+            '词条内容覆盖定义、运行口径、关联参数与常见故障模式；与 '+w.up+' 个相关词条建立了交叉引用。</div>'+
+            '<div class="mt"><span class="tag type">📚 '+w.src+'</span> <button class="btn sm" onclick="UI.toast(\'演示环境不开放删除\',\'warn\')">删除</button></div>');
+        });
+      }
+      UI.el('kw-q').oninput=draw; UI.el('kw-type').onchange=draw; draw();
+    }
+    /* --- 文档入库 --- */
+    function tabIngest(){
+      body.innerHTML=
+      '<div class="g32"><div class="drop" id="ing-drop"><div class="big">📄</div><b>点击或拖拽上传</b>'+
+        '<div class="note mt">支持 docx / pptx / pdf / xlsx / md · 存入 raw/ 后自动解析</div></div>'+
+      '<div class="card" style="box-shadow:none"><div class="card-t mb">解析流水线</div>'+
+        ['解析为 markdown','LLM 自动提取知识','生成 wiki 词条 + 更新 index/log'].map((t,i)=>'<div class="row mb" id="ing-s'+i+'"><span class="tag gray">'+(i+1)+'</span> '+t+' <span class="note">待触发</span></div>').join('')+
+        '<div id="ing-msg" class="note mt">等待上传…</div></div></div>'+
+      '<div class="card mt" style="box-shadow:none;border:1px solid var(--grid)"><div class="card-t mb">入库记录（log.md 口径，仅追加）</div>'+
+      UI.tbl([{t:'时间',k:'t',w:'140px'},{t:'文档',k:'d'},{t:'生成词条',k:'w'},{t:'状态',f:r=>UI.tag('正常',r.s)}],
+        [{t:'2026-11-28 10:22',d:'raw/燃机运行规程.docx（1.2 MB）',w:'摘要×1 · 实体×3 · 概念×4 · 总览×1',s:'成功'},
+         {t:'2026-11-25 15:40',d:'raw/algorithm_manual.md（86 KB）',w:'摘要×1 · 概念×3 · 对比×1',s:'成功'},
+         {t:'2026-11-12 09:05',d:'raw/M701F设备手册.pdf（18 MB）',w:'实体×2 · 概念×5 · 对比×1',s:'成功'},
+         {t:'2026-10-30 14:11',d:'raw/余热锅炉运行规程.docx（0.9 MB）',w:'实体×1 · 概念×3',s:'成功'}])+'</div>';
+      UI.el('ing-drop').onclick=()=>{
+        const steps=[UI.el('ing-s0'),UI.el('ing-s1'),UI.el('ing-s2')];
+        steps.forEach(s=>s.className='row mb');
+        let i=0;
+        UI.el('ing-msg').textContent='模拟上传：demo_手册补充材料.docx …';
+        const tick=()=>{
+          if(i>0)steps[i-1].innerHTML=steps[i-1].innerHTML.replace('处理中…','✔ 完成').replace('class="tag gray"','class="tag ok"');
+          if(i>=3){ UI.el('ing-msg').innerHTML='<span class="tag ok"><span class="i">✔️</span>入库完成：生成 4 个词条，index.md 与 log.md 已同步更新</span>';
+            AlarmBus.push({source:'知识库',level:'提示',title:'文档入库完成：demo_手册补充材料.docx → 4 个 wiki 词条',pageId:'kb'}); return }
+          steps[i].innerHTML=steps[i].innerHTML.replace('待触发','处理中…');
+          i++; setTimeout(tick,700);
+        };
+        setTimeout(tick,500);
+      };
+    }
+    /* --- 知识图谱 --- */
+    function tabGraph(){
+      body.innerHTML='<div class="note mb">词条关联网络（力导向）· 节点按词条类型着色 · 拖拽布局 · 点击查看摘要</div>'+
+      '<div id="kg-graph" class="chart" style="height:400px"></div>'+
+      '<div class="legend-line" id="kg-lg"></div>';
+      const cats=['实体','概念','内容摘要','对比分析','总览综述'];
+      const nodes=WIKI.map((w,i)=>({name:w.t,cat:WTYPE_COLOR[w.type],
+        itemStyle:{color:C.S[WTYPE_COLOR[w.type]]}}));
+      const lpairs=[['热耗率','压气机（燃气轮机部件）'],['热耗率','透平与燃烧室'],['热耗率','《燃气轮机运行规程》摘要'],
+        ['压气机（燃气轮机部件）','在线清洗 vs 离线清洗'],['压气机（燃气轮机部件）','等熵效率'],
+        ['《XGBoost 异动检测算法说明》摘要','轴系振动监测'],['动态基准值 vs 固定设计值','热耗率'],
+        ['燃机智能运维知识体系总览','热耗率'],['燃机智能运维知识体系总览','余热锅炉 HRB'],
+        ['透平与燃烧室','排气温度分散度 TTDM'],['透平与燃烧室','在线清洗 vs 离线清洗'],['轴系振动监测','透平与燃烧室']];
+      UI.el('kg-lg').innerHTML=cats.map((c,i)=>'<span><b style="background:'+C.S[i]+'"></b>'+c+'</span>').join('');
+      UI.chart(UI.el('kg-graph'),{ tooltip:{show:false},
+        series:[{type:'graph',layout:'force',roam:true,draggable:true,
+          force:{repulsion:200,edgeLength:[60,110]},
+          label:{show:true,fontSize:11,color:C.ink,formatter:p=>p.name.length>10?p.name.slice(0,10)+'…':p.name},
+          lineStyle:{color:C.grid,width:1.5,curveness:.1},
+          emphasis:{focus:'adjacency',label:{show:true}},
+          data:nodes,links:lpairs.map(l=>({source:l[0],target:l[1]}))}]});
+      UI.toast('知识图谱：'+WIKI.length+' 词条 · '+lpairs.length+' 关联边','info');
+    }
+    /* --- 专家规则 --- */
+    function tabRules(){
+      body.innerHTML=
+      '<div class="row mb"><span class="note">共 '+RULES.length+' 条 · 异动根因分析与能效根因分析共用本规则库</span>'+
+      '<span style="flex:1"></span><button class="btn pri sm" id="rule-add">＋ 新增规则</button></div>'+
+      UI.tbl([{t:'ID',k:'id',w:'60px'},{t:'规则名称',k:'name'},{t:'触发条件',f:r=>'<span class="note">'+r.cond+'</span>'},
+        {t:'严重度',f:r=>UI.tag(r.sev==='高'?'严重':'预警',r.sev),w:'70px'},
+        {t:'置信度',f:r=>(r.conf*100).toFixed(0)+'%',cls:'num',w:'70px'},
+        {t:'操作',f:()=>'',w:'90px'}],RULES,{onRow:true});
+      body.querySelectorAll('tr.clickable').forEach((tr,i)=>tr.onclick=()=>{
+        const r=RULES[i];
+        UI.drawer(true,'规则 '+r.id,
+          '<div class="card-t">'+r.name+'</div><div class="note mt mb">条件：'+r.cond+'</div>'+
+          '<div class="mb">结论：'+r.concl+'</div>'+
+          '<div class="mb">关联测点：'+(r.kb||[]).join('、')+'</div>'+
+          '<div class="card-t mb" style="font-size:13px">处置动作</div>'+r.act.map(a=>'· '+a).join('<br>'));
+      });
+      UI.el('rule-add').onclick=()=>UI.modal(true,'新增专家规则',
+        '<div class="form"><label>规则 ID</label><input value="R'+String(RULES.length+1).padStart(3,'0')+'">'+
+        '<label>规则名称</label><input placeholder="如：润滑油温超限预警规则">'+
+        '<label>触发条件</label><input placeholder="参数 + 比较符 + 阈值（可多条件）">'+
+        '<label>严重度</label><select><option>高</option><option>中</option><option>低</option></select>'+
+        '<label>关联测点</label><select multiple size="3">'+PARAMS.slice(0,8).map(p=>'<option>'+p.name+'</option>').join('')+'</select></div>'+
+        '<div class="row mt" style="justify-content:flex-end"><button class="btn" onclick="UI.modal(false)">取消</button>'+
+        '<button class="btn pri" onclick="UI.modal(false);UI.toast(\'规则已保存（demo）\',\'ok\')">保存</button></div>');
+    }
+    /* --- 因果图管理 --- */
+    function tabCausal(){
+      body.innerHTML=
+      '<div class="row mb"><input class="top-select" id="cau-q" placeholder="模糊搜索节点…" style="width:220px">'+
+      '<span class="note">节点/边支持增删 · 因果图供耗差根因分析推理使用</span></div><div id="cau-tbl"></div>';
+      const EDGES=[['入口滤网堵塞','压气机效率下降',0.8],['叶片积垢','压气机效率下降',0.85],['压气机效率下降','热耗率上升',0.9],
+        ['燃烧器喷嘴结焦','燃烧效率下降',0.7],['燃烧品质波动','T4 偏高',0.75],['透平通流磨损','透平效率下降',0.72],
+        ['透平效率下降','热耗率上升',0.88],['T4 偏高','排气热损失上升',0.82],['厂用辅机劣化','厂用电消耗上升',0.6]];
+      function draw(){
+        const q=UI.el('cau-q').value.trim();
+        const rows=EDGES.filter(e=>!q||e[0].includes(q)||e[1].includes(q));
+        UI.el('cau-tbl').innerHTML=UI.tbl([{t:'源节点（因）',f:r=>r[0]},{t:'→',cls:'c',f:()=>'➜',w:'30px'},
+          {t:'目标节点（果）',f:r=>r[1]},{t:'因果强度',f:r=>'<div class="progress" style="width:90px"><i style="width:'+(r[2]*100)+'%;background:#257de0"></i></div>'},
+          {t:'操作',f:()=>'<button class="btn sm" onclick="UI.toast(\'演示环境不开放删除\',\'warn\')">删除</button>',w:'80px'}],rows);
+      }
+      UI.el('cau-q').oninput=draw; draw();
+    }
+    const TABS=[tabWiki,tabIngest,tabGraph,tabRules,tabCausal];
+    mount.querySelectorAll('#kb-seg span').forEach(s=>s.onclick=()=>{
+      mount.querySelectorAll('#kb-seg span').forEach(x=>x.classList.remove('active'));
+      s.classList.add('active'); TABS[+s.dataset.t]();
+    });
+    tabWiki();
+  }},
+  'schedule':{ title:'调度管理', render(mount){
+    mount.innerHTML=
+    '<div class="card"><div class="card-h"><div><div class="card-t">定时 / 条件任务</div><div class="card-sub">APScheduler · 一键/定时（Cron）/条件触发（阈值、预警等级）· 结果自动回填面板并推送通知</div></div>'+
+    '<button class="btn pri" id="task-add">＋ 新建任务</button></div><div id="task-tbl"></div></div>'+
+    '<div class="card mt"><div class="card-h"><div class="card-t">执行历史</div><span class="note">执行日志可回溯</span></div>'+
+    UI.tbl([{t:'时间',f:r=>r[0],w:'130px'},{t:'任务',f:r=>r[1]},{t:'触发方式',f:r=>'<span class="tag gray">'+r[2]+'</span>',w:'90px'},
+      {t:'耗时',f:r=>r[3],cls:'num',w:'70px'},{t:'结果',f:r=>UI.tag('正常',r[4]),w:'70px'}],RUNS)+'</div>';
+    function drawTasks(){
+      UI.el('task-tbl').innerHTML=UI.tbl([{t:'任务名称',k:'n'},{t:'Cron / 条件',f:r=>'<code class="note">'+r.cron+'</code>',w:'220px'},
+        {t:'类型',f:r=>'<span class="tag info">'+r.type+'</span>',w:'70px'},
+        {t:'启用',f:r=>UI.switchEl(r.on,'data-on="'+r.n+'"'),w:'60px',cls:'c'},
+        {t:'上次执行',k:'last'},{t:'下次执行',k:'next',w:'110px'}],TASKS);
+      UI.el('task-tbl').querySelectorAll('[data-on]').forEach(sw=>sw.onclick=()=>{
+        const t=TASKS.find(x=>x.n===sw.dataset.on); t.on=!t.on; drawTasks();
+        UI.toast('任务「'+t.n+'」已'+(t.on?'启用':'停用'),'ok');
+      });
+    }
+    drawTasks();
+    UI.el('task-add').onclick=()=>UI.modal(true,'新建调度任务',
+      '<div class="form"><label>任务名称</label><input placeholder="如：周五能效周报">'+
+      '<label>触发类型</label><select id="tk-type"><option>定时（Cron）</option><option>条件触发</option><option>一键触发</option></select>'+
+      '<label>Cron 表达式</label><input placeholder="0 8 * * 5（每周五 08:00）">'+
+      '<label>绑定分析</label><select>'+['能效分析','耗差分析','对标分析','异动检测','综合报告'].map(x=>'<option>'+x+'</option>').join('')+'</select>'+
+      '<label>通知方式</label><select><option>系统通知（🔔）</option><option>系统通知 + 邮件</option></select></div>'+
+      '<div class="row mt" style="justify-content:flex-end"><button class="btn" onclick="UI.modal(false)">取消</button>'+
+      '<button class="btn pri" onclick="UI.modal(false);UI.toast(\'任务已创建（demo）\',\'ok\')">保存</button></div>');
+  }},
+  'health':{ title:'健康评估', render(mount){
+    mount.innerHTML='<div class="card c" style="padding:70px 40px">'+
+      '<div style="font-size:44px">🚧</div><div class="card-t mt" style="font-size:18px">健康评估 · 功能建设中</div>'+
+      '<div class="note mt" style="max-width:420px;margin-left:auto;margin-right:auto">本期仅保留菜单占位。远期规划：基于监测数据与算法模型纳管'+
+      '（模型管理 → 算法模型）实现机组健康度评分与劣化趋势预测。</div>'+
+      '<div class="row mt" style="justify-content:center">'+
+      '<span class="tag gray">占位菜单</span><span class="tag info">远期：健康度评分</span><span class="tag info">远期：劣化趋势预测</span></div></div>';
+  }},
+});
+})();
+</script>
+<script>
+/* ============ 页面：模型与技能管理（仅 admin） ============ */
+(function(){
+Object.assign(PAGES,{
+  'admin-models':{ title:'模型管理', render(mount){
+    mount.innerHTML=
+    '<div class="row mb" style="gap:10px"><div class="seg" id="md-seg"><span data-t="llm" class="active">LLM 模型（litellm 式接入）</span><span data-t="algo">算法模型（统一纳管）</span></div>'+
+    '<span style="flex:1"></span><span class="note">仅超级管理员可见 · OpenAI 兼容端点 + Bearer Key · Key 掩码存储</span></div>'+
+    '<div id="md-body"></div>';
+    const body=UI.el('md-body');
+    /* LLM */
+    function drawLLM(){
+      body.innerHTML=
+      '<div class="g3">'+LLM_MODELS.map((m,i)=>
+        '<div class="card" style="box-shadow:none;border:1px solid var(--grid)">'+
+        '<div class="row mb"><b style="flex:1">'+m.name+'</b>'+
+        '<span class="tag '+(m.type==='本地模型'?'ok':'info')+'">'+m.type+'</span>'+
+        '<span class="tag '+(m.on?'ok':'gray')+'">'+(m.on?'已启用':'停用')+'</span></div>'+
+        '<div class="note mb" style="word-break:break-all">端点：'+m.ep+'<br>模型 ID：'+m.mid+'<br>Key：'+m.key+'</div>'+
+        '<div class="row mb note">超时 '+m.timeout+'s · max_tokens '+m.max+' · 思考模式 '+(m.think?'开':'关（推理型默认）')+'</div>'+
+        '<div class="row"><button class="btn sm" data-test="'+i+'">⚡ 联通测试</button><span id="md-res-'+i+'" class="note">'+(m.latency?'上次 '+m.latency+'ms':'未测试')+'</span>'+
+        '<span style="flex:1"></span><label class="row note" style="cursor:pointer"><input type="radio" name="md-def" data-def="'+m.id+'" '+(SCENE_ROUTE['对话']===m.id?'checked':'')+' style="margin-right:4px">默认模型</label></div></div>').join('')+
+      '</div>'+
+      '<div class="card mt" style="box-shadow:none;border:1px solid var(--grid)"><div class="card-h"><div><div class="card-t">按场景路由</div>'+
+      '<div class="card-sub">对话 / 根因分析 / 词条生成可指定不同模型 · 公网 API 与本地模型自由切换</div></div>'+
+      '<button class="btn sm" id="md-add">＋ 新建模型</button></div>'+
+      '<div id="md-route"></div></div>';
+      body.querySelectorAll('[data-test]').forEach(b=>b.onclick=()=>{
+        const m=LLM_MODELS[+b.dataset.test]; const res=UI.el('md-res-'+b.dataset.test);
+        if(!m.on){ UI.toast('模型已停用，启用后方可测试','warn'); return }
+        res.innerHTML='测试中…';
+        setTimeout(()=>{ const ms=400+Math.round(Math.random()*900);
+          res.innerHTML='<span class="tag ok"><span class="i">✔️</span>3s 内返回非空回复 · '+ms+'ms</span>';
+        },800);
+      });
+      body.querySelectorAll('[data-def]').forEach(rb=>rb.onchange=()=>{
+        SCENE_ROUTE['对话']=rb.dataset.def; drawRoute(); UI.toast('默认模型已切换（demo 不持久化）','ok');
+      });
+      function drawRoute(){
+        UI.el('md-route').innerHTML=UI.tbl([{t:'场景',k:'s',w:'110px'},{t:'模型',f:r=>
+          '<select class="top-select" data-sc="'+r.s+'">'+LLM_MODELS.filter(m=>m.on).map(m=>
+          '<option value="'+m.id+'"'+(SCENE_ROUTE[r.s]===m.id?' selected':'')+'>'+m.name+'（'+m.type+'）</option>').join('')+'</select>'},
+          {t:'用途',f:r=>({ '对话':'P4 对话交互 · Agent 意图应答','根因分析':'异动/耗差根因 LLM 综合判断（超时 300s 降级规则兜底）','词条生成':'文档入库 → wiki 词条自动生成' })[r.s]}],
+          Object.keys(SCENE_ROUTE).map(s=>({s})));
+        UI.el('md-route').querySelectorAll('[data-sc]').forEach(sel=>sel.onchange=()=>{
+          SCENE_ROUTE[sel.dataset.sc]=sel.value; UI.toast('场景路由已更新（demo 不持久化）','ok');
+        });
+      }
+      drawRoute();
+      UI.el('md-add').onclick=()=>UI.modal(true,'新建 LLM 接入',
+        '<div class="form"><label>名称</label><input placeholder="如：GLM-4.6 公网">'+
+        '<label>端点</label><input placeholder="https://…/v1（OpenAI 兼容）">'+
+        '<label>模型 ID</label><input placeholder="glm-4.6">'+
+        '<label>API Key</label><input type="password" placeholder="保存后掩码回显 sk-****">'+
+        '<label>超时(s)</label><input value="60"><label>max_tokens</label><input value="4096">'+
+        '<label>思考模式</label><select><option>关闭（推理型默认 disabled）</option><option>开启</option></select>'+
+        '<label>类型</label><select><option>公网API</option><option>本地模型</option></select></div>'+
+        '<div class="note mt">安全：Key 掩码存储与回显；重新保存须粘贴完整 Key；数据不出厂，公网接入须显式配置。</div>'+
+        '<div class="row mt" style="justify-content:flex-end"><button class="btn" onclick="UI.modal(false)">取消</button>'+
+        '<button class="btn pri" onclick="UI.modal(false);UI.toast(\'模型已保存，Key 已掩码（demo）\',\'ok\')">保存</button></div>');
+    }
+    /* 算法模型 */
+    function drawAlgo(){
+      body.innerHTML=
+      '<div class="note mb">机器学习/时序算法模型统一注册、版本与状态管理，供能效智能分析、运行诊断、健康评估按 ID 调用推理服务。</div>'+
+      UI.tbl([{t:'模型 ID',f:r=>'<b>'+r.id+'</b>',w:'100px'},{t:'算法类型',f:r=>'<span class="tag info">'+r.algo+'</span>',w:'110px'},
+        {t:'用途',k:'desc'},{t:'适用测点组',k:'pts',w:'180px'},{t:'版本',k:'ver',w:'150px'},
+        {t:'状态',f:r=>UI.switchEl(r.on,'data-algo="'+r.id+'"'),cls:'c',w:'60px'}],ALGO_MODELS)+
+      '<div class="mt"><div class="card-t mb">权重文件</div>'+
+      UI.tbl([{t:'文件',f:r=>'<code class="note">'+r.weight+'</code>'},
+        {t:'操作',f:r=>'<button class="btn sm" onclick="UI.toast(\'权重查看（demo）：哈希 4f21…c8ea · 输入维度 41 · 分位数 P10/P90\',\'info\')">查看</button> '+
+        '<button class="btn sm" onclick="UI.toast(\'重训后替换权重需通过一致性验收（demo）\',\'warn\')">替换</button>',w:'130px'}],ALGO_MODELS)+'</div>'+
+      '<div class="note mt">移植约束：hd1_97 原权重由 py3.8 + pandas 1.3.5 产出，已在 py3.12（xgboost 3.4.1 / scikit-learn 1.9.1 钉版）用全量数据重训，双数据集验收通过。</div>';
+      body.querySelectorAll('[data-algo]').forEach(sw=>sw.onclick=()=>{
+        const m=ALGO_MODELS.find(x=>x.id===sw.dataset.algo); m.on=!m.on; drawAlgo();
+        UI.toast('算法模型「'+m.id+'」已'+(m.on?'启用':'停用')+'（运行监督算法下拉将联动）','ok');
+      });
+    }
+    mount.querySelectorAll('#md-seg span').forEach(s=>s.onclick=()=>{
+      mount.querySelectorAll('#md-seg span').forEach(x=>x.classList.remove('active'));
+      s.classList.add('active'); s.dataset.t==='llm'?drawLLM():drawAlgo();
+    });
+    drawLLM();
+  }},
+  'admin-skills':{ title:'技能管理', render(mount){
+    mount.innerHTML='<div class="card"><div class="card-h"><div><div class="card-t">技能（Agent 工具封装）</div>'+
+    '<div class="card-sub">技能 = 提示词 + 工具绑定 · 供 Agent 调度框架路由调用</div></div></div>'+
+    '<div class="g3">'+SKILLS.map((s,i)=>
+      '<div class="card" style="box-shadow:none;border:1px solid var(--grid)">'+
+      '<div class="row mb"><b style="flex:1">'+s.n+'</b>'+UI.switchEl(s.on,'data-sk="'+i+'"')+'</div>'+
+      '<div class="note mb">'+s.d+'</div>'+
+      '<div class="row"><span class="tag type">🛠 '+s.tools+'</span><span style="flex:1"></span><span class="note">调用 '+s.calls+' 次</span></div></div>').join('')+'</div></div>';
+    mount.querySelectorAll('[data-sk]').forEach(sw=>sw.onclick=()=>{
+      const s=SKILLS[+sw.dataset.sk]; s.on=!s.on; sw.classList.toggle('on',s.on);
+      UI.toast('技能「'+s.n+'」已'+(s.on?'启用':'停用'),'ok');
+    });
+  }},
+  'admin-workflow':{ title:'工作流', render(mount){
+    mount.innerHTML=
+    '<div class="dag-wrap">'+
+    '<div class="card" style="width:170px;flex:none"><div class="card-t mb">节点面板</div>'+
+    ['▶ 开始','🎯 意图识别','🔀 Agent 路由','🛠 工具调用','⑂ 条件分支','✅ 结束'].map(n=>'<div class="tn tree" style="padding:6px 4px">'+n+'</div>').join('')+
+    '<div class="note mt">LangGraph StateGraph · DAG 拖拽编排（demo 预置模板）</div></div>'+
+    '<div class="card" style="flex:1"><div class="card-h"><div><div class="card-t">运维主流程（预置模板）</div><div class="card-sub">点击节点查看属性 · 运行模拟执行</div></div>'+
+    '<button class="btn pri" id="wf-run">▶ 运行</button></div>'+
+    '<div class="dag-canvas" id="wf-canvas"><svg id="wf-svg" style="position:absolute;inset:0;width:100%;height:100%"></svg></div></div>'+
+    '<div class="card" style="width:250px;flex:none"><div class="card-t mb">节点属性</div><div id="wf-props" class="note">未选中节点</div>'+
+    '<div class="card-t mb mt">执行日志</div><div class="code" id="wf-log" style="min-height:120px">等待运行…</div></div></div>';
+    const NODES=[
+      {id:'n1',x:14,y:40,t:'开始',k:'start'},{id:'n2',x:180,y:40,t:'意图识别',k:'llm'},
+      {id:'n3',x:346,y:40,t:'Agent 路由',k:'route'},{id:'n4',x:512,y:14,t:'工具调用·能效',k:'tool'},
+      {id:'n5',x:512,y:96,t:'工具调用·诊断',k:'tool'},{id:'n6',x:690,y:60,t:'结果整合',k:'merge'},{id:'n7',x:850,y:60,t:'结束',k:'end'}];
+    const EDGES=[['n1','n2'],['n2','n3'],['n3','n4'],['n3','n5'],['n4','n6'],['n5','n6'],['n6','n7']];
+    const canvas=UI.el('wf-canvas'), svg=UI.el('wf-svg');
+    canvas.innerHTML=NODES.map(n=>'<div class="dag-node" id="wf-'+n.id+'" style="left:'+n.x+'px;top:'+n.y+'px" data-n="'+n.id+'">'+
+      '<div class="nt">'+n.t+'</div><div class="nk">'+({start:'trigger',llm:'qwen2.5-14b',route:'设备运维/运营优化',tool:'tool 调用',merge:'汇总 + 面板回填',end:'—'})[n.k]+'</div></div>').join('')+
+      '<svg id="wf-svg" style="position:absolute;inset:0;width:100%;height:100%;pointer-events:none"></svg>';
+    function drawEdges(){
+      const sv=UI.el('wf-svg');
+      const pts=id=>{ const el=UI.el('wf-'+id); return {x:el.offsetLeft+66,y:el.offsetTop+20} };
+      sv.innerHTML=EDGES.map(([a,b])=>{ const p=pts(a),q=pts(b);
+        return '<path d="M'+p.x+','+p.y+' C'+(p.x+50)+','+p.y+' '+(q.x-50)+','+q.y+' '+q.x+','+q.y+
+        '" stroke="#c2c2c2" stroke-width="1.6" fill="none" marker-end="url(#wf-arw)"/>';
+      }).join('')+
+      '<defs><marker id="wf-arw" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#c2c2c2"/></marker></defs>';
+    }
+    drawEdges();
+    canvas.querySelectorAll('.dag-node').forEach(el=>el.onclick=()=>{
+      canvas.querySelectorAll('.dag-node').forEach(x=>x.classList.remove('sel'));
+      el.classList.add('sel');
+      const n=NODES.find(x=>x.id===el.dataset.n);
+      UI.el('wf-props').innerHTML='<div class="form">'+
+        '<label>名称</label><input value="'+n.t+'"><label>类型</label><input value="'+n.k+'" disabled>'+
+        '<label>模型/工具</label><input value="'+({llm:'qwen2.5-14b · 根因分析场景',route:'意图 → Agent 映射表',tool:'get_efficiency_analysis / xgb_anomaly_detect'}[n.k]||'—')+'">'+
+        '</div><div class="note mt">节点参数（YAML）可编辑，沙箱隔离执行，代码执行节点权限受限。</div>';
+    });
+    UI.el('wf-run').onclick=()=>{
+      canvas.querySelectorAll('.dag-node').forEach(x=>x.classList.remove('running'));
+      const log=UI.el('wf-log'); log.textContent='';
+      let i=0;
+      const order=['n1','n2','n3','n4','n6','n7'];
+      const texts=['[start] 触发：用户输入「当前能效如何？」','[llm] 意图识别 → 能效查询（0.94）','[route] → 运营优化 Agent',
+        '[tool] get_efficiency_analysis → 7 指标 412ms','[merge] 结果整合 · 面板回填 + 回复生成','[end] 完成（总耗时 1.8s）'];
+      const tick=()=>{
+        if(i>0){ const prev=UI.el('wf-'+order[i-1]); prev.classList.remove('running'); }
+        if(i>=order.length){ log.textContent+='\n✔ 工作流执行完成'; return }
+        const el=UI.el('wf-'+order[i]); el.classList.add('running');
+        log.textContent+=(log.textContent?'\n':'')+texts[i];
+        i++; setTimeout(tick,520);
+      };
+      tick();
+    };
+  }},
+});
+})();
+
+/* ============ 页面：扩展功能（仅 admin） / 系统管理 ============ */
+(function(){
+Object.assign(PAGES,{
+  'ext-import':{ title:'数据导入', render(mount){
+    mount.innerHTML=
+    '<div class="g32"><div class="card"><div class="drop" id="di-drop"><div class="big">📥</div><b>上传数据文件（xlsx / csv）</b>'+
+    '<div class="note mt">列名与数据字典测点匹配后入库（demo 模拟）</div></div></div>'+
+    '<div class="card"><div class="row mb"><b>导入历史</b><span style="flex:1"></span>'+
+    '<button class="btn sm" onclick="UI.toast(\'模板已生成下载（demo）\',\'ok\')">下载模板</button></div>'+
+    UI.tbl([{t:'文件',k:'f'},{t:'行数',k:'r',cls:'num',w:'80px'},{t:'结果',f:r=>UI.tag('正常',r.s),w:'70px'},{t:'时间',k:'t',w:'140px'}],
+      [{f:'demo_hd1_20261128.xlsx',r:'786,432',s:'成功',t:'2026-11-28 09:10'},
+       {f:'scada_202611_subset.csv',r:'96,240',s:'成功',t:'2026-11-20 15:02'},
+       {f:'维修记录.xlsx',r:'312',s:'成功',t:'2026-11-08 11:44'}])+'</div></div>';
+    UI.el('di-drop').onclick=()=>UI.toast('模拟导入完成：1,024 行 × 41 测点校验通过（demo）','ok');
+  }},
+  'ext-dict':{ title:'数据字典', render(mount){
+    mount.innerHTML=
+    '<div class="card"><div class="row mb"><select class="top-select" id="dc-sub"><option value="">全部子系统</option>'+
+    [...new Set(PARAMS.map(p=>p.sub))].map(s=>'<option>'+s+'</option>').join('')+'</select>'+
+    '<span class="note">'+PARAMS.length+' 个监测参数 · 含动态基准值模型配置与对标指标配置</span>'+
+    '<span style="flex:1"></span><button class="btn pri sm" id="dc-add">＋ 手工添加</button></div><div id="dc-tbl"></div></div>';
+    function draw(){
+      const sub=UI.el('dc-sub').value;
+      const rows=PARAMS.filter(p=>!sub||p.sub===sub);
+      UI.el('dc-tbl').innerHTML=UI.tbl([{t:'ID',k:'id',w:'64px'},{t:'参数名称',k:'name'},{t:'子系统',k:'sub',w:'84px'},
+        {t:'单位',k:'unit',w:'84px'},{t:'正常范围',f:r=>r.lo+' ~ '+r.hi,cls:'num',w:'110px'},
+        {t:'数据源',f:r=>r.id<='P015'?'时序数据库':'时序数据库',w:'96px'},{t:'更新频率',f:r=>'1s',w:'76px'},
+        {t:'基准值模型',f:r=>'<span class="tag gray">'+(r.k==='T4'||r.k==='P2'?'动态基准':'设计值')+'</span>',w:'90px'}],rows);
+    }
+    UI.el('dc-sub').onchange=draw; draw();
+    UI.el('dc-add').onclick=()=>UI.modal(true,'新增参数定义',
+      '<div class="form"><label>参数名称</label><input placeholder="如：润滑油回油温度">'+
+      '<label>单位</label><input placeholder="°C"><label>子系统</label><select>'+['压气机','燃烧室','透平','发电机','汽机','余热锅炉','辅助','其他'].map(s=>'<option>'+s+'</option>').join('')+'</select>'+
+      '<label>正常范围</label><div class="row"><input placeholder="下限"><span>~</span><input placeholder="上限"></div></div>'+
+      '<div class="row mt" style="justify-content:flex-end"><button class="btn" onclick="UI.modal(false)">取消</button>'+
+      '<button class="btn pri" onclick="UI.modal(false);UI.toast(\'参数已添加（demo）\',\'ok\')">保存</button></div>');
+  }},
+  'ext-history':{ title:'历史分析', render(mount){
+    const sel=new Set(['T4','PW']);
+    mount.innerHTML=
+    '<div class="card"><div class="row mb" style="flex-wrap:wrap;gap:8px">'+
+      '<span class="note">参数（≤4）</span><span class="row" id="ht-checks" style="flex-wrap:wrap;gap:6px"></span>'+
+      '<span class="note">范围</span><select class="top-select" id="ht-range">'+
+      '<option value="24">最近 24 小时</option><option value="168" selected>最近 7 天</option><option value="720">最近 30 天</option></select>'+
+      '<button class="btn pri sm" id="ht-go">查询</button></div>'+
+    '<div id="ht-chart" class="chart" style="height:280px"></div>'+
+    '<div class="legend-line" id="ht-lg"></div></div>'+
+    '<div class="card mt"><div class="card-h"><div class="card-t">参数统计</div></div><div id="ht-stats"></div></div>';
+    function renderChecks(){
+      UI.el('ht-checks').innerHTML=PARAMS.slice(0,14).map(p=>'<label class="chip" style="cursor:pointer">'+
+      '<input type="checkbox" data-k="'+p.k+'" '+(sel.has(p.k)?'checked':'')+' style="margin-right:4px;vertical-align:-2px">'+p.name+'</label>').join('');
+      UI.el('ht-checks').querySelectorAll('input').forEach(cb=>cb.onchange=()=>{
+        if(cb.checked){ if(sel.size>=4){cb.checked=false;UI.toast('最多选择 4 个参数','warn');return} sel.add(cb.dataset.k) } else sel.delete(cb.dataset.k);
+      });
+    }
+    renderChecks();
+    function query(){
+      const hours=+UI.el('ht-range').value;
+      const keys=[...sel];
+      if(!keys.length){UI.toast('请至少选择 1 个参数','warn');return}
+      const N=Math.min(72,Math.max(24,hours));
+      const step=Math.round(hours*3600/N);
+      const data=keys.map(k=>({k,pts:MOCK.series(k,N,step)}));
+      const xs=data[0].pts.map(p=>{ const d=p.t; return hours<=24? d.toTimeString().slice(0,5): (d.getMonth()+1)+'/'+d.getDate() });
+      UI.chart(UI.el('ht-chart'),{ grid:{left:70,right:24,top:14,bottom:26},
+        tooltip:{trigger:'axis'}, legend:{top:0,right:0,textStyle:{color:C.ink2,fontSize:11}},
+        xAxis:{type:'category',data:xs,boundaryGap:false,axisLine:{lineStyle:{color:C.axis}},
+          axisLabel:{color:C.ink2,fontSize:10,interval:Math.floor(N/8)}},
+        yAxis:{type:'value',scale:true,splitLine:{lineStyle:{color:C.grid}},axisLabel:{color:C.ink2,fontSize:10}},
+        series:data.map((s,i)=>({name:byK[s.k].name+'（'+byK[s.k].unit+'）',type:'line',data:s.pts.map(p=>p.v),
+          itemStyle:{color:C.S[i%C.S.length]},symbolSize:0}))});
+      UI.el('ht-lg').innerHTML=keys.map((k,i)=>'<span><b style="background:'+C.S[i%C.S.length]+'"></b>'+byK[k].name+'</span>').join('');
+      UI.el('ht-stats').innerHTML=UI.tbl([{t:'参数',k:'n',},{t:'单位',k:'u',w:'90px'},
+        {t:'最大',f:r=>UI.fmt(r.max,r.d),cls:'num'},{t:'最小',f:r=>UI.fmt(r.min,r.d),cls:'num'},
+        {t:'均值',f:r=>UI.fmt(r.avg,r.d),cls:'num'},{t:'标准差',f:r=>UI.fmt(r.std,r.d),cls:'num'}],
+        keys.map(k=>{ const vs=MOCK.series(k,64,Math.round(hours*3600/64)).map(p=>p.v);
+          const avg=vs.reduce((a,b)=>a+b,0)/vs.length;
+          return {n:byK[k].name,u:byK[k].unit,d:byK[k].d,max:Math.max(...vs),min:Math.min(...vs),avg,std:Math.sqrt(vs.reduce((a,b)=>a+(b-avg)**2,0)/vs.length)} }));
+    }
+    UI.el('ht-go').onclick=query; query();
+  }},
+  'ext-interface':{ title:'接口管理', render(mount){
+    mount.innerHTML=
+    '<div class="card"><div class="card-h"><div><div class="card-t">接口资源</div><div class="card-sub">对接第三方系统 · Bearer / Basic / API Key 认证 · Token 掩码存储</div></div>'+
+    '<button class="btn pri sm" onclick="UI.toast(\'新建接口（demo 表单略）\',\'info\')">＋ 新建接口</button></div>'+
+    UI.tbl([{t:'系统',k:'n'},{t:'认证方式',f:r=>'<span class="tag info">'+r.auth+'</span>',w:'90px'},
+      {t:'端点',f:r=>'<code class="note">'+r.ep+'</code>'},{t:'状态',f:r=>UI.switchEl(r.on,'data-if="'+r.n+'"'),cls:'c',w:'60px'},
+      {t:'最近调用',k:'last',w:'150px'}],INTERFACES)+'</div>'+
+    '<div class="g32 mt"><div class="card"><div class="card-t mb">在线调试（后端代理转发，规避 CORS）</div>'+
+    '<div class="row mb"><select class="top-select" id="if-m"><option>GET</option><option>POST</option></select>'+
+    '<input class="top-select" id="if-url" style="flex:1" value="https://oms.example-power.cn/api/v3/defects?status=open">'+
+    '<button class="btn pri" id="if-send">发送</button></div>'+
+    '<div id="if-res" class="note">尚未发送</div></div>'+
+    '<div class="card"><div class="card-t mb">调用日志（敏感头已脱敏）</div>'+
+    UI.tbl([{t:'时间',f:r=>r[0],w:'86px'},{t:'接口',f:r=>r[1],w:'110px'},{t:'方法',f:r=>r[2],w:'50px'},
+      {t:'状态',f:r=>'<b style="color:var(--ok)">'+r[3]+'</b>',cls:'num',w:'54px'},{t:'耗时',f:r=>r[4],cls:'num',w:'60px'}],
+      [['09:12','消缺系统','GET',200,132],['09:12','消缺系统','GET',200,128],['昨日 17:40','运维管理系统','POST',200,208],['昨日 16:05','点巡检系统','GET',401,88],['昨日 15:59','点巡检系统','GET',200,95]])+'</div></div>';
+    mount.querySelectorAll('[data-if]').forEach(sw=>sw.onclick=()=>{
+      const it=INTERFACES.find(x=>x.n===sw.dataset.if); it.on=!it.on; sw.classList.toggle('on',it.on);
+      UI.toast('接口「'+it.n+'」已'+(it.on?'启用':'停用'),'ok');
+    });
+    UI.el('if-send').onclick=()=>{
+      UI.el('if-res').innerHTML='请求中…';
+      setTimeout(()=>{
+        UI.el('if-res').innerHTML=
+        '<div class="row mb"><span class="tag ok"><span class="i">✔️</span>200 OK</span><span class="note">耗时 132 ms · 代理：backend → 目标端点</span></div>'+
+        '<div class="note mb">响应头：content-type: application/json · x-request-id: 8f3a…（Authorization 已脱敏）</div>'+
+        '<div class="code">{ "code": 0, "data": [ { "defect_id": "QX-2026-0341", "title": "1号机 T4 热电偶波动", "status": "open", "level": "B" }, { "defect_id": "QX-2026-0338", "title": "2号机 IGV 反馈偏差", "status": "open", "level": "C" } ], "total": 2 }</div>';
+      },700);
+    };
+  }},
+  'sys-org':{ title:'组织管理', render(mount){
+    const TREE={n:'半山电厂（Demo）',kids:[
+      {n:'发电运行部',kids:[{n:'运行一值'},{n:'运行二值'}]},
+      {n:'设备管理部',kids:[{n:'燃机专业'},{n:'汽机专业'}]},
+      {n:'运行优化中心'},
+      {n:'信息中心'}]};
+    let cur='发电运行部';
+    const MEMBERS={
+      '发电运行部':[['张伟','值班长','admin','在线'],['李娜','主值班员','engineer','今日 08:02']],
+      '运行一值':[['王强','值班员','engineer','今日 07:55']],
+      '运行二值':[['赵敏','值班员','engineer','昨日 20:10']],
+      '设备管理部':[['陈浩','设备工程师','engineer','今日 09:14'],['刘洋','点检员','viewer','今日 08:40']],
+      '燃机专业':[['陈浩','设备工程师','engineer','今日 09:14']],
+      '汽机专业':[['孙杰','汽机主管','engineer','昨日 16:22']],
+      '运行优化中心':[['周颖','优化工程师','engineer','今日 10:03'],['吴磊','能效分析','viewer','今日 09:47']],
+      '信息中心':[['（admin）','系统管理员','admin','在线']],
+      '半山电厂（Demo）':[['（admin）','系统管理员','admin','在线']],
+    };
+    function nodeHtml(nd){
+      return '<div class="tn'+(nd.n===cur?' active':'')+'" data-n="'+nd.n+'">📁 '+nd.n+' <span class="note">('+(MEMBERS[nd.n]?MEMBERS[nd.n].length:0)+')</span></div>'+
+      (nd.kids?'<div class="kids">'+nd.kids.map(nodeHtml).join('')+'</div>':'');
+    }
+    mount.innerHTML='<div class="g32"><div class="card"><div class="card-t mb">组织架构</div><div class="tree" id="og-tree">'+
+      nodeHtml(TREE)+'</div>'+
+      '<button class="btn sm mt" onclick="UI.toast(\'新增部门（demo）\',\'info\')">＋ 新增部门</button></div>'+
+    '<div class="card"><div class="card-h"><div class="card-t" id="og-title"></div></div><div id="og-mem"></div></div></div>';
+    function drawMem(){
+      UI.el('og-title').textContent=cur+' · 成员';
+      UI.el('og-mem').innerHTML=UI.tbl([{t:'姓名',f:r=>r[0]},{t:'岗位',f:r=>r[1]},
+        {t:'角色',f:r=>'<span class="tag '+(r[2]==='admin'?'crit':r[2]==='engineer'?'info':'gray')+'">'+r[2]+'</span>'},
+        {t:'最近活跃',f:r=>r[3],cls:'num'}],MEMBERS[cur]||[]);
+    }
+    mount.querySelectorAll('[data-n]').forEach(el=>el.onclick=()=>{
+      cur=el.dataset.n; mount.querySelectorAll('[data-n]').forEach(x=>x.classList.remove('active'));
+      el.classList.add('active'); drawMem();
+    });
+    drawMem();
+  }},
+  'sys-user':{ title:'用户管理', render(mount){
+    const USERS=[
+      {u:'admin',n:'系统管理员',r:'admin',org:'信息中心',on:true,last:'在线'},
+      {u:'zhangwei',n:'张伟',r:'admin',org:'发电运行部',on:true,last:'今日 08:01'},
+      {u:'lina',n:'李娜',r:'engineer',org:'发电运行部',on:true,last:'今日 08:02'},
+      {u:'chenhao',n:'陈浩',r:'engineer',org:'设备管理部',on:true,last:'今日 09:14'},
+      {u:'zhouying',n:'周颖',r:'engineer',org:'运行优化中心',on:true,last:'今日 10:03'},
+      {u:'wulei',n:'吴磊',r:'viewer',org:'运行优化中心',on:false,last:'昨日 18:20'},
+    ];
+    mount.innerHTML=
+    '<div class="card"><div class="card-h"><div class="card-t">用户</div><span class="note">admin 可见全部菜单；engineer / viewer 不可见「模型与技能管理」「扩展功能」</span>'+
+    '<button class="btn pri sm" id="us-add">＋ 新建用户</button></div><div id="us-tbl"></div></div>';
+    function draw(){
+      UI.el('us-tbl').innerHTML=UI.tbl([{t:'用户名',f:r=>'<b>'+r.u+'</b>'},{t:'姓名',k:'n'},
+        {t:'角色',f:r=>'<span class="tag '+(r.r==='admin'?'crit':r.r==='engineer'?'info':'gray')+'">'+r.r+'</span>',w:'86px'},
+        {t:'组织',k:'org',w:'120px'},{t:'启用',f:r=>UI.switchEl(r.on,'data-us="'+r.u+'"'),cls:'c',w:'60px'},
+        {t:'最近登录',k:'last',w:'110px'},{t:'操作',f:()=>'<button class="btn sm" onclick="UI.toast(\'重置密码（demo）\',\'info\')">重置密码</button>',w:'96px'}],USERS);
+      UI.el('us-tbl').querySelectorAll('[data-us]').forEach(sw=>sw.onclick=()=>{
+        const u=USERS.find(x=>x.u===sw.dataset.us); u.on=!u.on; draw();
+        UI.toast('用户「'+u.n+'」已'+(u.on?'启用':'停用'),'ok');
+      });
+    }
+    draw();
+    UI.el('us-add').onclick=()=>UI.modal(true,'新建用户',
+      '<div class="form"><label>用户名</label><input placeholder="登录名">'+
+      '<label>姓名</label><input><label>角色</label><select><option>viewer（查看者）</option><option>engineer（工程师）</option><option>admin（超级管理员）</option></select>'+
+      '<label>组织</label><select>'+['发电运行部','设备管理部','运行优化中心','信息中心'].map(o=>'<option>'+o+'</option>').join('')+'</select>'+
+      '<label>初始密码</label><input type="password" value="gt@123456"></div>'+
+      '<div class="row mt" style="justify-content:flex-end"><button class="btn" onclick="UI.modal(false)">取消</button>'+
+      '<button class="btn pri" onclick="UI.modal(false);UI.toast(\'用户已创建（demo）\',\'ok\')">保存</button></div>');
+  }},
+});
+})();
+</script>
+
+</body>
+</html>
